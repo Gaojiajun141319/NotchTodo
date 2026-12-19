@@ -21,7 +21,7 @@ namespace NotchTodo.Ai
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
 
-        static AutomationElement[] Windows()
+        internal static AutomationElement[] Windows()
         {
             var pids = Procs.SelectMany(n => { try { return Process.GetProcessesByName(n); } catch { return new Process[0]; } })
                             .Select(p => p.Id).ToArray();

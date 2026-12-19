@@ -39,7 +39,7 @@ namespace NotchTodo.Ai
             new Spec { Event = "PermissionRequest", Timeout = 3600 },
             // The desktop app asks for extra permissions through a request_permissions tool instead.
             new Spec { Event = "PreToolUse", Matcher = "request_permissions", Timeout = 15, Async = true },
-            // Questions: a hook can't answer them in Codex, so this is a heads-up with the question and its options.
+            // Nonblocking. The desktop card receives the answer after the user's explicit submit.
             new Spec { Event = "PreToolUse", Matcher = "request_user_input", Timeout = 15, Async = true },
             new Spec { Event = "Stop", Timeout = 15, Async = true },
         };

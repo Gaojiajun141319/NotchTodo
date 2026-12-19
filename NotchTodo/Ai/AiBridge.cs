@@ -37,6 +37,8 @@ namespace NotchTodo.Ai
         public DateTime Deadline;      // permission: when we hand the decision back to the tool
         /// <summary>The tool shows its own card for this (Codex desktop); answering means pressing that card's buttons.</summary>
         public bool InApp;
+        public bool CodexChoice => Source == "codex" && Kind == AiKind.Ask && Questions != null;
+        public bool PreviewOnly;
         /// <summary>Bring the tool's own window to the front (in-app tools); null = Codex.</summary>
         public Action Activate;
         /// <summary>The tool's own wording for the two answers ("跳过" / "去授权"); null = 拒绝 / 允许.</summary>
@@ -88,20 +90,24 @@ namespace NotchTodo.Ai
                         ev.Detail = Str(Get(input, "reason")) ?? Str(Get(input, "justification")) ?? Str(Get(input, "description")) ?? Compact(input);
                         return ev;
                     }
-                    if (tool == "request_user_input")
+                    if (ev.Source == "codex" && (tool == "request_user_input" || tool == "request_user_input_async"
+                        || tool == "functions.request_user_input" || tool == "functions.request_user_input_async"))
                     {
-                        // Codex: show the question and its choices; it's answered in Codex itself.
+                        // The hook is informational. Answers go only to a matching desktop question card.
                         ev.Kind = AiKind.Ask;
                         ev.Title = "在问你问题";
+                        var parsed = ParseQuestions(input, codex: true);
+                        if (CodexChoices.Supported(parsed)) { ev.Questions = parsed; ev.InApp = true; }
+                        else ev.Activate = CodexUi.Activate;
                         var lines = (Arr(Get(input, "questions")) ?? new List<object>()).Select(Obj).Where(x => x != null).Select(x =>
                         {
                             var labels = (Arr(x["options"]) ?? new List<object>()).Select(op => op as string ?? Str(Get(op, "label"))).Where(l => !string.IsNullOrEmpty(l));
-                            return ((Str(x["question"]) ?? "") + "\n" + string.Join(" / ", labels)).Trim();
+                            return ((Str(x["question"]) ?? Str(x["title"]) ?? "") + "\n" + string.Join(" / ", labels)).Trim();
                         }).Where(l => l.Length > 0).ToList();
                         ev.Detail = lines.Count > 0 ? string.Join("\n", lines) : "需要你回到 Codex 里回答";
                         return ev;
                     }
-                    if (tool != "AskUserQuestion") return null;
+                    if (ev.Source != "claude" || tool != "AskUserQuestion") return null;
                     ev.Kind = AiKind.Ask;
                     ev.Title = "在问你问题";
                     ev.Questions = ParseQuestions(input);
@@ -125,7 +131,7 @@ namespace NotchTodo.Ai
         }
 
         /// <summary>Claude's AskUserQuestion input → questions; null unless every question has options to pick.</summary>
-        static List<AiQuestion> ParseQuestions(object input)
+        static List<AiQuestion> ParseQuestions(object input, bool codex = false)
         {
             var list = new List<AiQuestion>();
             foreach (var qo in (Arr(Get(input, "questions")) ?? new List<object>()).Select(Obj))
@@ -133,14 +139,17 @@ namespace NotchTodo.Ai
                 if (qo == null) return null;
                 var q = new AiQuestion
                 {
-                    Text = Str(qo["question"]) ?? "", Header = Str(qo["header"]) ?? "",
+                    Text = Str(qo["question"]) ?? (codex ? Str(qo["title"]) : null) ?? "", Header = Str(qo["header"]) ?? "",
                     Multi = qo["multiSelect"] is JRaw r && r.Text == "true",
                 };
+                if (codex && new[] { "isSecret", "multi_select", "multiple", "multiSelect", "isMultiSelect" }
+                    .Any(key => qo[key] != null && !(qo[key] is JRaw value && value.Text == "false"))) return null;
                 foreach (var oo in (Arr(qo["options"]) ?? new List<object>()))
                 {
                     if (oo is string label) { q.Options.Add(new AiOption { Label = label }); continue; }
                     var op = Obj(oo);
                     if (Str(op?["label"]) is string l && l.Length > 0) q.Options.Add(new AiOption { Label = l, Description = Str(op["description"]) ?? "" });
+                    else if (codex) return null;
                 }
                 if (q.Text.Length == 0 || q.Options.Count == 0) return null;
                 list.Add(q);
@@ -432,6 +441,24 @@ namespace NotchTodo.Ai
             });
         }
 
+        void BindChoice(AiEvent ev)
+        {
+            int handled = 0;
+            ev.Reply = answer =>
+            {
+                if (Interlocked.Exchange(ref handled, 1) != 0 || string.IsNullOrEmpty(answer)) return;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    var result = CodexChoices.Submit(ev, answer);
+                    if (result == null) return;
+                    ui.BeginInvoke(new Action(() => Received?.Invoke(new AiEvent {
+                        Source = "codex", Kind = AiKind.Ask, Project = ev.Project,
+                        Title = "请核对 Codex 原题", Detail = result, Activate = CodexUi.Activate,
+                    })));
+                });
+            };
+        }
+
         void Handle(NamedPipeServerStream s)
         {
             AiEvent ev = null;
@@ -452,7 +479,8 @@ namespace NotchTodo.Ai
                 // The hook runs async and can't answer; we press the card's own buttons instead.
                 try { AiPipe.Send(s, ""); } catch { }
                 s.Dispose();
-                WatchInApp(ev);
+                if (ev.CodexChoice) BindChoice(ev);
+                else WatchInApp(ev);
                 ui.BeginInvoke(new Action(() => Received?.Invoke(ev)));
                 return;
             }

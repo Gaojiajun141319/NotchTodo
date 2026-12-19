@@ -73,6 +73,16 @@ namespace NotchTodo.UI
             Deadline = DateTime.Now.AddMinutes(10),
         };
 
+        static AiEvent CodexAskSample() => new AiEvent
+        {
+            Source = "codex", Kind = AiKind.Ask, Project = "预览 · 不会发送", PreviewOnly = true,
+            Title = "选择后点提交", Deadline = DateTime.Now.AddMinutes(5),
+            Questions = new List<AiQuestion> { new AiQuestion {
+                Text = "小组件默认使用哪种配色？",
+                Options = { new AiOption { Label = "石墨" }, new AiOption { Label = "深湖" }, new AiOption { Label = "墨黑" } }
+            } }
+        };
+
         static AiEvent AiAskSample() => new AiEvent
         {
             Source = "claude", Kind = AiKind.Ask, Project = "my-app", Title = "在问你问题", Deadline = DateTime.Now.AddMinutes(10),
@@ -151,6 +161,9 @@ namespace NotchTodo.UI
         void Present(AiEvent ev)
         {
             aiCurrent = ev;
+            aiQIndex = 0;
+            aiAnswers.Clear();
+            aiPicked.Clear();
             aiExpandedText = false;
             aiGen++;
             bannerTimer.Stop();
@@ -161,9 +174,6 @@ namespace NotchTodo.UI
             SetGlow(AiIcons.MainColor(ev.Source));
             StartGlow();
             BeginAnimation(BannerProperty, Anim.Spring(1, 0.5, 0.7));
-            aiQIndex = 0;
-            aiAnswers.Clear();
-            aiPicked.Clear();
             aiHideAt = ev.Waits && AiCanApprove(ev) ? DateTime.MaxValue : DateTime.Now.AddSeconds(ev.Kind == AiKind.Done ? 8 : 12);
             if (aiTimer == null)
             {
@@ -304,7 +314,7 @@ namespace NotchTodo.UI
             sp.Children.Add(head);
 
             var acc = AccentBrush.Color;
-            bool picking = ev.Questions != null && AiCanApprove(ev);
+            bool picking = ev.Questions != null && (ev.PreviewOnly || AiCanApprove(ev));
             if (picking)
             {
                 BuildQuestion(sp, ev, ink, sub, fg, lightBg, acc);
@@ -349,6 +359,11 @@ namespace NotchTodo.UI
             // buttons: macOS alert style — equal-width rounded rectangles in one row, default action on the right
             var buttons = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(-3, 0, -3, 0) };
             Border Btn(string text, Action click, bool primary = false) => AiButton(text, click, primary, ink, fg, lightBg, acc);
+            if (ev.Source == "codex" && ev.Kind == AiKind.Ask && ev.Activate != null)
+                buttons.Children.Add(Btn("打开 Codex", () => {
+                    System.Threading.ThreadPool.QueueUserWorkItem(_ => ev.Activate());
+                    HideAi();
+                }));
             switch (ev.Kind)
             {
                 case AiKind.Permission when AiCanApprove(ev):
@@ -510,6 +525,11 @@ namespace NotchTodo.UI
                 b.MouseLeftButtonUp += (s, e) =>
                 {
                     e.Handled = true;
+                    if (ev.CodexChoice) {
+                        if (aiCurrent != ev) return;
+                        aiPicked.Clear(); aiPicked.Add(idx);
+                        BuildAiContent(); UpdateShape(); return;
+                    }
                     if (!q.Multi) { AiAnswerQuestion(ev, q.Text, op.Label); return; }
                     if (!aiPicked.Remove(idx)) aiPicked.Add(idx);
                     BuildAiContent();
@@ -531,7 +551,18 @@ namespace NotchTodo.UI
             }, false, ink, fg, lightBg, acc);
             back.ToolTip = "不在这里回答，交回 " + ev.SourceName + " 自己的窗口里选";
             buttons.Children.Add(back);
-            if (q.Multi)
+            if (ev.CodexChoice)
+            {
+                var ok = AiButton("提交", () =>
+                {
+                    if (aiPicked.Count != 1 || aiCurrent != ev) return;
+                    AiAnswerQuestion(ev, q.Text, q.Options[aiPicked.Single()].Label);
+                }, true, ink, fg, lightBg, acc);
+                ok.IsEnabled = aiPicked.Count == 1;
+                if (!ok.IsEnabled) ok.Opacity = 0.42;
+                buttons.Children.Add(ok);
+            }
+            else if (q.Multi)
             {
                 var ok = AiButton(aiPicked.Count > 0 ? "确定（" + aiPicked.Count + "）" : "确定", () =>
                 {

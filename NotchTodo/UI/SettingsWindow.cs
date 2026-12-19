@@ -429,13 +429,16 @@ namespace NotchTodo.UI
                 ToggleRow("弹出时播放提示音", () => S.AiSound, v => S.AiSound = v),
                 SliderRow("等你回应", 1, 50, 1, () => S.AiWaitMinutes, v => S.AiWaitMinutes = (int)v, "{0:0} 分钟",
                     "权限请求或选择题这么久还没点，就交回原软件自己处理。便签没开着时也一样由原软件处理")));
-            var demos = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, -8, 0, 0) };
+            var demos = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, -8, 0, 0) };
             demos.Children.Add(PushButton("预览权限请求", () => apply("ai")));
             var d2 = PushButton("预览回复完成", () => apply("ai-done"));
             demos.Children.Add(d2);
             var d3 = PushButton("预览选择题", () => apply("ai-ask"));
             d3.Margin = d2.Margin;
             demos.Children.Add(d3);
+            var codexDemo = PushButton("预览 Codex 选择题", () => apply("codex-ask"));
+            codexDemo.Margin = d2.Margin;
+            demos.Children.Add(codexDemo);
             sp.Children.Add(demos);
             return sp;
         }
