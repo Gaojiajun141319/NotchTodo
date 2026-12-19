@@ -1,0 +1,435 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using NotchTodo.Core;
+using NotchTodo.Motion;
+
+namespace NotchTodo.UI
+{
+    /// <summary>
+    /// One todo line:
+    ///   [□]  (⏰) right-aligned text …
+    ///              timestamp · reminder
+    /// The checkbox is centred on the text lines only (not the timestamp).
+    /// Handles swipe-left-to-delete, click-to-edit and hover-to-reveal-full-text.
+    /// </summary>
+    sealed class TodoRow : Border
+    {
+        const double CheckCol = 16 + 14;   // checkbox + gap; separators start here
+
+        public readonly TodoItem Item;
+        public readonly bool IsHistory;
+        /// <summary>Being removed (animating out); excluded from height calculations.</summary>
+        public bool Leaving;
+        /// <summary>Checked and waiting to fly into history.</summary>
+        public bool Completing;
+
+        readonly NotchWindow host;
+        public readonly Grid Fg;
+        readonly TranslateTransform slide = new TranslateTransform();
+        readonly Border delBg;
+        readonly Rectangle separator;
+        readonly SolidColorBrush flash = new SolidColorBrush(Colors.Transparent);
+        public readonly CheckMark Check;
+        public readonly TextBlock Text;
+        public readonly TextBlock Time;
+        readonly AlarmGlyph alarm;
+        readonly double lineH, collapsedTextMax;
+
+        TextBox editor;
+        bool pressed, swiping;
+        Point downPt;
+        double lastX, vx;
+        int lastT;
+        readonly DispatcherTimer hoverT;
+        bool textExpanded;
+
+        public TodoRow(NotchWindow host, TodoItem item, bool history)
+        {
+            this.host = host;
+            Item = item;
+            IsHistory = history;
+            var S = host.S;
+            ClipToBounds = true;
+            Background = flash;
+
+            lineH = Math.Round(S.FontSize * 1.38, 1);
+            collapsedTextMax = lineH * S.MaxLines + 0.5;
+
+            var root = new Grid();
+            separator = new Rectangle
+            {
+                Height = 1, Fill = host.LineBrush, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(CheckCol, 0, 0, 0), IsHitTestVisible = false, SnapsToDevicePixels = true,
+            };
+            delBg = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0xFF, 0x3B, 0x30)),
+                CornerRadius = new CornerRadius(9),
+                Opacity = 0,
+                Margin = new Thickness(0, 3, 0, 3),
+                Child = new TextBlock
+                {
+                    Text = "删除", Foreground = Brushes.White, FontFamily = host.UiFont, FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 14, 0),
+                },
+            };
+
+            Fg = new Grid { Background = Brushes.Transparent, RenderTransform = slide, Margin = new Thickness(0, 8, 0, 7) };
+            Fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(CheckCol) });
+            Fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Fg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Fg.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            Check = new CheckMark(host.AccentBrush, host.AccentBrush, S.CheckboxRadius)
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Check.Clicked += () => host.OnCheckClicked(this);
+
+            Text = new TextBlock
+            {
+                FontFamily = host.UiFont, FontSize = S.FontSize, Foreground = host.TextBrush,
+                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+                TextAlignment = TextAlignment.Right,
+                LineHeight = lineH, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                MaxHeight = collapsedTextMax,
+            };
+            Grid.SetColumn(Text, 1);
+            Time = new TextBlock
+            {
+                FontFamily = host.UiFont, FontSize = Math.Max(9, Math.Round(S.FontSize * 0.64)),
+                Foreground = host.SubBrush, TextAlignment = TextAlignment.Right,
+                Margin = new Thickness(0, 2, 0, 0),
+            };
+            Grid.SetColumn(Time, 1);
+            Grid.SetRow(Time, 1);
+
+            alarm = new AlarmGlyph(Math.Round(S.FontSize * 0.95));
+            alarm.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            alarm.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!IsHistory) host.OpenReminderEditor(this); };
+
+            Fg.Children.Add(Check);
+            Fg.Children.Add(Text);
+            Fg.Children.Add(Time);
+            root.Children.Add(delBg);
+            root.Children.Add(Fg);
+            root.Children.Add(separator);
+            Child = root;
+
+            if (history)
+            {
+                Check.SetChecked(true, false);
+                Text.Opacity = 0.5;
+            }
+            RefreshContent();
+
+            Fg.PreviewMouseLeftButtonDown += OnDown;
+            Fg.MouseMove += OnMove;
+            Fg.MouseLeftButtonUp += OnUp;
+            // Right-click: add / change a reminder for any todo (not only auto-detected ones).
+            Fg.MouseRightButtonUp += (s2, e2) => { e2.Handled = true; if (!IsHistory && !Leaving && host.EditingRow != this) host.OpenReminderEditor(this); };
+            Fg.LostMouseCapture += OnLostCapture;
+
+            hoverT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+            hoverT.Tick += (s, e) => { hoverT.Stop(); ExpandText(true); };
+            Text.MouseEnter += (s, e) => { if (!swiping && editor == null) hoverT.Start(); };
+            Text.MouseLeave += (s, e) => { hoverT.Stop(); if (textExpanded && !pressed) ExpandText(false); };
+        }
+
+        public bool ShowSeparator { set => separator.Visibility = value ? Visibility.Visible : Visibility.Collapsed; }
+
+        /// <summary>Re-renders text (with the ⏰ glyph when there is a reminder) and the timestamp line.</summary>
+        public void RefreshContent()
+        {
+            // The ⏰ glyph is reused: take it out of its old container first, or WPF refuses to re-host it
+            // ("already the logical child of another element") and the row is left with no text at all.
+            if (alarm.Parent is InlineUIContainer old) old.Child = null;
+            Text.Inlines.Clear();
+            if (Item.HasReminder && !IsHistory)
+            {
+                Text.Inlines.Add(new InlineUIContainer(alarm) { BaselineAlignment = BaselineAlignment.Center });
+                alarm.SetColor(Item.RemindMissed ? host.MissedBrush
+                    : Item.NextFire.HasValue ? host.AlarmBrush : host.SubBrush);
+            }
+            Text.Inlines.Add(new Run(Item.Text));
+
+            var stamp = (IsHistory ? Item.Done ?? Item.Created : Item.Created).ToString("MM/dd HH:mm");
+            if (Item.HasReminder && !IsHistory)
+                stamp += (Item.RemindMissed ? "  ·  已错过 " : "  ·  提醒 ") + Item.RemindAt.Value.ToString("MM/dd HH:mm");
+            Time.Text = stamp;
+        }
+
+        public void WiggleAlarm() { if (Item.HasReminder) alarm.Wiggle(); }
+
+        /// <summary>Brief highlight, e.g. when opened from a notification.</summary>
+        public void Flash()
+        {
+            var c = host.TextBrush.Color;
+            var hi = Color.FromArgb(0x26, c.R, c.G, c.B);
+            var a = new ColorAnimationUsingKeyFrames();
+            a.KeyFrames.Add(new EasingColorKeyFrame(hi, KeyTime.FromPercent(0.15)));
+            a.KeyFrames.Add(new EasingColorKeyFrame(Colors.Transparent, KeyTime.FromPercent(0.3)));
+            a.KeyFrames.Add(new EasingColorKeyFrame(hi, KeyTime.FromPercent(0.45)));
+            a.KeyFrames.Add(new EasingColorKeyFrame(Colors.Transparent, KeyTime.FromPercent(1)));
+            a.Duration = TimeSpan.FromSeconds(1.6);
+            flash.BeginAnimation(SolidColorBrush.ColorProperty, a);
+            WiggleAlarm();
+        }
+
+        /// <summary>Height the row wants when fully shown (ignores the in/out height animation).</summary>
+        public double NaturalHeight
+        {
+            get
+            {
+                Fg.Measure(new Size(host.ListWidth, double.PositiveInfinity));
+                return Fg.DesiredSize.Height;   // DesiredSize already includes Fg.Margin
+            }
+        }
+
+        // ---------------------------------------------------------------- height in / out
+
+        public void AnimateIn(double natural)
+        {
+            BeginAnimation(MaxHeightProperty, Anim.Spring(natural, 0.5, 0.86, from: 0).Then(() =>
+            {
+                if (Leaving) return;
+                BeginAnimation(MaxHeightProperty, null);
+                MaxHeight = double.PositiveInfinity;
+            }));
+        }
+
+        public void AnimateOut(Action done)
+        {
+            Leaving = true;
+            hoverT.Stop();
+            BeginAnimation(MaxHeightProperty, Anim.Spring(0, 0.4, 1.0, from: ActualHeight).Then(done));
+            delBg.BeginAnimation(OpacityProperty, Anim.Curve(0, 0.2, Anim.EaseOut));
+            separator.BeginAnimation(OpacityProperty, Anim.Curve(0, 0.2, Anim.EaseOut));
+        }
+
+        public void SwipeAway(Action done)
+        {
+            Leaving = true;
+            slide.BeginAnimation(TranslateTransform.XProperty,
+                Anim.Curve(-(ActualWidth + 40), 0.2, Anim.EaseIn).Then(() => AnimateOut(done)));
+        }
+
+        public void HideForFlight()
+        {
+            Text.Opacity = 0;
+            Time.Opacity = 0;
+            Check.Opacity = 0;
+        }
+
+        public void RevealAfterFlight()
+        {
+            Anim.Set(Text, OpacityProperty, 1);
+            Check.Pop();
+            Time.BeginAnimation(OpacityProperty, Anim.Curve(1, 0.3, Anim.EaseOut, from: 0));
+        }
+
+        // ---------------------------------------------------------------- hover: show full text
+
+        void ExpandText(bool on)
+        {
+            if (on == textExpanded || Leaving) return;
+            if (on)
+            {
+                double full = FullTextHeight();
+                if (full <= collapsedTextMax + 1) return;
+                textExpanded = true;
+                Text.BeginAnimation(MaxHeightProperty,
+                    Anim.Spring(full, 0.42, 0.9, from: Text.ActualHeight).Then(host.RefreshHeight));
+            }
+            else
+            {
+                textExpanded = false;
+                Text.BeginAnimation(MaxHeightProperty,
+                    Anim.Spring(collapsedTextMax, 0.38, 1.0, from: Text.ActualHeight).Then(host.RefreshHeight));
+            }
+        }
+
+        double FullTextHeight()
+        {
+            var probe = new TextBlock
+            {
+                Text = (Item.HasReminder ? "⏰ " : "") + Item.Text, FontFamily = Text.FontFamily, FontSize = Text.FontSize,
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = lineH, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            };
+            double w = Text.ActualWidth > 0 ? Text.ActualWidth : host.ListWidth - CheckCol;
+            probe.Measure(new Size(w, double.PositiveInfinity));
+            return probe.DesiredSize.Height;
+        }
+
+        // ---------------------------------------------------------------- swipe to delete / click to edit
+
+        static bool IsWithin(DependencyObject d, DependencyObject ancestor)
+        {
+            while (d != null)
+            {
+                if (d == ancestor) return true;
+                d = d is Visual || d is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(d)
+                    : LogicalTreeHelper.GetParent(d);
+            }
+            return false;
+        }
+
+        void OnDown(object sender, MouseButtonEventArgs e)
+        {
+            if (editor != null || Leaving || Completing) return;
+            var src = e.OriginalSource as DependencyObject;
+            if (IsWithin(src, Check) || IsWithin(src, alarm)) return;
+            pressed = true;
+            swiping = false;
+            downPt = e.GetPosition(this);
+            lastX = downPt.X;
+            lastT = Environment.TickCount;
+            vx = 0;
+            Fg.CaptureMouse();
+            e.Handled = true;
+        }
+
+        void OnMove(object sender, MouseEventArgs e)
+        {
+            if (!pressed) return;
+            var p = e.GetPosition(this);
+            double dx = p.X - downPt.X, dy = p.Y - downPt.Y;
+            if (!swiping)
+            {
+                if (Math.Abs(dx) > 6 && Math.Abs(dx) > Math.Abs(dy) * 1.2)
+                {
+                    swiping = true;
+                    hoverT.Stop();
+                    host.SwipeStarted();
+                }
+                else return;
+            }
+
+            int now = Environment.TickCount;
+            if (now > lastT)
+            {
+                double inst = (p.X - lastX) / (now - lastT);
+                vx = vx * 0.5 + inst * 0.5;
+                lastX = p.X;
+                lastT = now;
+            }
+
+            double w = Math.Max(1, ActualWidth);
+            double x = dx < 0 ? dx : dx * 0.15;                   // rubber-band to the right
+            if (x < -w) x = -w + (x + w) * 0.3;                    // and past the full width
+            slide.BeginAnimation(TranslateTransform.XProperty, null);
+            slide.X = x;
+            delBg.BeginAnimation(OpacityProperty, null);
+            delBg.Opacity = Anim.Clamp01(-x / (w * 0.35));
+        }
+
+        void OnUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!pressed) return;
+            bool wasSwiping = swiping;
+            pressed = false;
+            swiping = false;
+            Fg.ReleaseMouseCapture();
+
+            if (wasSwiping)
+            {
+                host.SwipeEnded();
+                if (slide.X < -ActualWidth * 0.4 || vx < -0.9) host.DeleteRow(this);
+                else SpringBack();
+                return;
+            }
+
+            if (IsHistory) return;
+            if (e.GetPosition(Fg).X >= CheckCol) BeginEdit();
+        }
+
+        void OnLostCapture(object sender, MouseEventArgs e)
+        {
+            if (!pressed) return;
+            bool wasSwiping = swiping;
+            pressed = false;
+            swiping = false;
+            if (wasSwiping)
+            {
+                host.SwipeEnded();
+                SpringBack();
+            }
+        }
+
+        void SpringBack()
+        {
+            slide.BeginAnimation(TranslateTransform.XProperty, Anim.Spring(0, 0.38, 0.72));
+            delBg.BeginAnimation(OpacityProperty, Anim.Curve(0, 0.2, Anim.EaseOut));
+        }
+
+        // ---------------------------------------------------------------- inline edit
+
+        public bool IsEditorMouseOver => editor != null && editor.IsMouseOver;
+
+        public void BeginEdit()
+        {
+            if (editor != null || IsHistory || Leaving || Completing) return;
+            hoverT.Stop();
+            editor = new TextBox
+            {
+                Text = Item.Text,
+                Template = host.PlainTextBoxTemplate,
+                FontFamily = Text.FontFamily, FontSize = Text.FontSize,
+                Foreground = Text.Foreground, CaretBrush = Text.Foreground, SelectionBrush = Text.Foreground,
+                TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap,
+                Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0),
+                AcceptsReturn = false, MaxLength = 500,
+            };
+            Grid.SetColumn(editor, 1);
+            editor.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; EndEdit(true); }
+                else if (e.Key == Key.Escape) { e.Handled = true; EndEdit(false); }
+            };
+            editor.LostKeyboardFocus += (s, e) => EndEdit(true);
+
+            Text.Visibility = Visibility.Hidden;
+            Fg.Children.Add(editor);
+            host.OnEditStarted(this);
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (editor == null) return;
+                editor.Focus();
+                Keyboard.Focus(editor);
+                editor.CaretIndex = editor.Text.Length;
+            }));
+        }
+
+        public void EndEdit(bool commit)
+        {
+            if (editor == null) return;
+            var ed = editor;
+            editor = null;
+            if (commit)
+            {
+                var t = ed.Text.Trim();
+                if (t.Length > 0 && t != Item.Text)
+                {
+                    Item.Text = t;
+                    RefreshContent();
+                    host.Store.Save();
+                }
+            }
+            Fg.Children.Remove(ed);
+            Text.Visibility = Visibility.Visible;
+            host.OnEditEnded(this);
+        }
+    }
+}

@@ -1,0 +1,203 @@
+using System;
+using System.IO;
+using System.Text;
+using NotchTodo.Core;
+
+namespace NotchTodo
+{
+    /// <summary>NotchTodo.exe --self-test &lt;out.txt&gt; : runs the reminder parser cases, writes a report.</summary>
+    static class SelfTest
+    {
+        public static int Run(string outFile)
+        {
+            var now = new DateTime(2026, 12, 19, 10, 0, 0); // Saturday 10:00
+            var cases = new (string text, string expect)[]
+            {
+                ("买西兰花、茄子、鸡蛋", null),
+                ("提醒我8点买西兰花、茄子、鸡蛋", "2026-12-19 20:00"),
+                ("提醒我20点买菜", "2026-12-19 20:00"),
+                ("晚上8点给妈妈打电话", "2026-12-19 20:00"),
+                ("下午3点半开会", "2026-12-19 15:30"),
+                ("明天下午三点开会", "2026-12-20 15:00"),
+                ("明天交报告", "2026-12-20 09:00"),
+                ("后天上午十点体检", "2026-12-21 10:00"),
+                ("周五9点交周报", "2026-12-25 09:00"),
+                ("下周一早上8点", "2026-12-21 08:00"),
+                ("下下周三", "2026-12-30 09:00"),
+                ("这周日", "2026-12-20 09:00"),
+                ("提醒我十二点吃药", "2026-12-19 12:00"),
+                ("20:00提醒我健身", "2026-12-19 20:00"),
+                ("12月25日10点聚餐", "2026-12-25 10:00"),
+                ("1月3号取快递", "2027-01-03 09:00"),
+                ("12/31 23:30 跨年", "2026-12-31 23:30"),
+                ("25号还信用卡", "2026-12-25 09:00"),
+                ("30分钟后关火", "2026-12-19 10:30"),
+                ("2小时后出门", "2026-12-19 12:00"),
+                ("半小时后喝水", "2026-12-19 10:30"),
+                ("3天后续费", "2026-12-22 09:00"),
+                ("今晚洗衣服", "2026-12-19 20:00"),
+                ("提醒我交水费", "2026-12-19 11:00 (guess)"),
+                ("我来测试一下，多写一点内容看看会怎么样", null),
+                ("中午12点吃饭", "2026-12-19 12:00"),
+                ("中午1点午休", "2026-12-19 13:00"),
+                ("凌晨2点看球", "2026-12-20 02:00"),
+                ("９：１５ 站会", "2026-12-19 21:15"),
+                ("09:15 站会", "2026-12-20 09:15"),
+                ("明天4点开会", "2026-12-20 16:00"),
+                ("明天7点起床", "2026-12-20 07:00"),
+                ("十点一刻", "2026-12-19 10:15"),
+                ("8点三刻", "2026-12-19 20:45"),
+            };
+
+            // Same rules at 05:57 in the morning.
+            var early = new DateTime(2026, 12, 19, 5, 57, 0);
+            var earlyCases = new (string text, string expect)[]
+            {
+                ("提醒我4点左右的时候发贵贵洗车的视频", "2026-12-19 16:00"),
+                ("8点开会", "2026-12-19 08:00"),
+                ("5点半出门", "2026-12-19 17:30"),
+                ("凌晨4点看流星", "2026-12-20 04:00"),
+                ("下午4点", "2026-12-19 16:00"),
+                ("今天3点", "2026-12-19 15:00"),
+                ("6点前把车挪走", "2026-12-19 17:30"),
+            };
+
+            // Fuzzy everyday phrases, at 10:00 and at 21:00.
+            var night = new DateTime(2026, 12, 19, 21, 0, 0);
+            var fuzzyCases = new (string text, string expect, DateTime at)[]
+            {
+                ("等会儿记得关空调", "2026-12-19 10:30", now),
+                ("一会儿给他回电话", "2026-12-19 10:30", now),
+                ("稍后看邮件", "2026-12-19 10:30", now),
+                ("下班买菜", "2026-12-19 18:00", now),
+                ("睡前吃药", "2026-12-19 22:00", now),
+                ("下班前交日报", "2026-12-19 18:00", now),
+                ("4点前交报告", "2026-12-19 15:30", now),
+                ("周末大扫除", "2026-12-19 09:00", early),
+                ("下周末爬山", "2026-12-26 09:00", now),
+                ("月底交房租", "2026-12-31 09:00", now),
+                ("晚上12点抢票", "2026-12-20 00:00", now),
+                ("今晚洗衣服", "2026-12-19 21:30", night),
+                ("今天上午取快递", "2026-12-19 21:30", night),
+                ("下班买菜", "2026-12-20 18:00", night),
+                ("等一下", "2026-12-19 21:30", night),
+                ("一点一点来", null, now),
+            };
+
+            var all = new System.Collections.Generic.List<(string text, string expect, DateTime now)>();
+            foreach (var (t, e) in cases) all.Add((t, e, now));
+            foreach (var (t, e) in earlyCases) all.Add((t, e, early));
+            foreach (var (t, e, a) in fuzzyCases) all.Add((t, e, a));
+
+            var sb = new StringBuilder();
+            int pass = 0;
+            foreach (var (text, expect, at) in all)
+            {
+                var g = ReminderParser.Parse(text, at);
+                string got = g?.ToString();
+                bool ok = got == expect;
+                if (ok) pass++;
+                sb.AppendLine($"{(ok ? "PASS" : "FAIL")}  {text}  =>  {got ?? "null"}{(ok ? "" : "   (expected " + (expect ?? "null") + ")")}");
+            }
+            // Restored todos skip reminders that are already in the past.
+            int total = all.Count;
+            void Check(string name, bool ok) { total++; if (ok) pass++; sb.AppendLine($"{(ok ? "PASS" : "FAIL")}  {name}"); }
+            var four = new DateTime(2026, 12, 19, 16, 0, 0);
+            var r1 = new TodoItem(); r1.SetReminder(four, 3, 5); r1.RemindMissed = true;
+            r1.SkipPastReminders(four.AddMinutes(7));
+            Check("恢复于16:07 → 只剩16:10那次", r1.NextFire == four.AddMinutes(10) && !r1.RemindMissed);
+            var r2 = new TodoItem(); r2.SetReminder(four, 3, 5);
+            r2.SkipPastReminders(four.AddHours(1));
+            Check("恢复于17:00 → 不再提醒", r2.NextFire == null && !r2.RemindMissed);
+            var r3 = new TodoItem(); r3.SetReminder(four, 3, 5);
+            r3.SkipPastReminders(four.AddHours(-2));
+            Check("恢复于14:00 → 16:00照常提醒", r3.NextFire == four);
+
+            sb.AppendLine($"{pass}/{total} passed");
+            File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
+            return pass == total ? 0 : 1;
+        }
+
+        /// <summary>Pops the styled tray menu on screen and captures it, to check spacing.</summary>
+        public static void MenuPreview(string png, bool dark)
+        {
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            menu.Items.Add("设置…");
+            menu.Items.Add("重新载入设置");
+            menu.Items.Add(new System.Windows.Forms.ToolStripMenuItem("开机自动启动") { Checked = true });
+            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            menu.Items.Add("关于");
+            menu.Items.Add("退出");
+            UI.TrayMenu.Style(menu, dark);
+            menu.Show(200, 200);
+            System.Windows.Forms.Application.DoEvents();
+            System.Threading.Thread.Sleep(400);
+            System.Windows.Forms.Application.DoEvents();
+            var r = menu.Bounds;
+            using (var bmp = new System.Drawing.Bitmap(r.Width + 20, r.Height + 20))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen(r.X - 10, r.Y - 10, 0, 0, bmp.Size);
+                bmp.Save(png);
+            }
+            File.WriteAllText(png + ".txt", $"bounds {r}  padding {menu.Padding}\n" + string.Join("\n",
+                System.Linq.Enumerable.Select(System.Linq.Enumerable.Cast<System.Windows.Forms.ToolStripItem>(menu.Items), i => $"{i.Text} {i.Bounds}")));
+            menu.Close();
+        }
+
+        /// <summary>Renders the settings window (without touching real settings) to a PNG.</summary>
+        public static void SettingsPreview(string png, string mode, int page)
+        {
+            Paths.Init();
+            var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            var s = AppSettings.Load();
+            s.UiTheme = mode;
+            var w = new UI.SettingsWindow(s, _ => { }) { ShowActivated = false, Left = -4000, Top = 0, WindowStartupLocation = System.Windows.WindowStartupLocation.Manual };
+            w.Show();
+            w.GoTo(page);
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+            t.Tick += (o, e) =>
+            {
+                t.Stop();
+                var el = (System.Windows.FrameworkElement)w.Content;
+                var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)el.ActualWidth, (int)el.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                rtb.Render(el);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+                using (var f = File.Create(png)) enc.Save(f);
+                w.Close();
+                app.Shutdown();
+            };
+            t.Start();
+            app.Run();
+        }
+
+        /// <summary>Tray icon at 16/20/24/32 px on dark and light taskbars, actual size and 4× zoom.</summary>
+        public static void TrayPreview(string png)
+        {
+            int[] sizes = { 16, 20, 24, 32 };
+            using (var sheet = new System.Drawing.Bitmap(560, 360))
+            using (var g = System.Drawing.Graphics.FromImage(sheet))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                for (int row = 0; row < 2; row++)
+                {
+                    bool light = row == 1;
+                    var bg = light ? System.Drawing.Color.FromArgb(243, 243, 243) : System.Drawing.Color.FromArgb(32, 32, 32);
+                    g.FillRectangle(new System.Drawing.SolidBrush(bg), 0, row * 180, 560, 180);
+                    int x = 10;
+                    foreach (var sz in sizes)
+                    {
+                        using (var icon = TrayIconArt.Render(sz, light))
+                        {
+                            g.DrawImage(icon, x, row * 180 + 10, sz, sz);
+                            g.DrawImage(icon, x, row * 180 + 46, sz * 4, sz * 4);
+                        }
+                        x += sz * 4 + 12;
+                    }
+                }
+                sheet.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+    }
+}

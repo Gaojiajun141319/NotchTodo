@@ -1,0 +1,25 @@
+MiSans 字体声明 / MiSans Font Notice
+====================================
+
+本软件（NotchTodo）界面使用了 MiSans 字体。
+This software (NotchTodo) uses the MiSans typeface in its user interface.
+
+字体文件：MiSans-Regular.ttf、MiSans-Medium.ttf、MiSans-Semibold.ttf、MiSans-Bold.ttf
+MiSans 字体的版权与知识产权归小米公司（Xiaomi）所有。
+MiSans is copyright (c) Xiaomi Inc. All rights to the font belong to Xiaomi.
+
+这些字体文件仅供本软件界面显示使用，随软件私有加载，不会安装到系统中。
+The font files are loaded privately by this software for its own UI and are not installed into Windows.
+
+根据 MiSans 官方常见问题（https://hyperos.mi.com/font/zh/faq）：
+  - MiSans 免费商用，可在任何平台、任何商业项目中使用；
+  - 可以用作嵌入式字体，但应在软件中特别注明使用了 MiSans 字体
+    （本软件在“关于”窗口中注明）；
+  - 可以调节字体的粗细、间距等，但不得单独将 MiSans 字体或其组件进行外观上的更改。
+Per the official MiSans FAQ: free for commercial use; may be embedded in software
+provided the software states that it uses MiSans; the glyph outlines must not be altered.
+
+完整许可协议请以官方网站及官方下载包中附带的许可协议为准：
+For the full license agreement, see the official site and the license shipped in the official download package:
+  https://hyperos.mi.com/font/
+  https://hyperos.mi.com/font/zh/faq

@@ -1,0 +1,8 @@
+# build output
+bin/
+obj/
+dist/
+*.user
+.vs/
+# the app's own data next to the exe (todos, settings, caches) — never commit
+NotchTodo/data/
