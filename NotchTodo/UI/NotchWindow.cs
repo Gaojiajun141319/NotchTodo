@@ -671,11 +671,11 @@ namespace NotchTodo.UI
                 return;
             }
             if (hiddenForFullscreen) return;
-            if (mode == "ai" || mode == "ai-done" || mode == "ai-doubao")
+            if (mode == "ai" || mode == "ai-done" || mode == "ai-doubao" || mode == "ai-ask")
             {
                 previewHold = false;
                 if (expanded) Collapse();
-                ShowAi(mode == "ai-doubao" ? AiDoubaoSample() : AiSample(mode == "ai"));
+                ShowAi(mode == "ai-doubao" ? AiDoubaoSample() : mode == "ai-ask" ? AiAskSample() : AiSample(mode == "ai"));
                 return;
             }
             if (mode == "collapsed" || mode == "banner")

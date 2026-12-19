@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Text;
@@ -112,6 +113,17 @@ namespace NotchTodo
             var r3 = new TodoItem(); r3.SetReminder(four, 3, 5);
             r3.SkipPastReminders(four.AddHours(-2));
             Check("恢复于14:00 → 16:00照常提醒", r3.NextFire == four);
+
+            // AI questions: Claude's AskUserQuestion is parsed into answerable questions, answers go back as JSON.
+            var ask = Ai.AiEvent.FromHook("claude", "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"AskUserQuestion\",\"cwd\":\"C:\\\\x\\\\demo\","
+                + "\"tool_input\":{\"questions\":[{\"question\":\"颜色？\",\"header\":\"Color\",\"multiSelect\":false,\"options\":[{\"label\":\"红\",\"description\":\"r\"},{\"label\":\"绿\"}]},"
+                + "{\"question\":\"水果？\",\"multiSelect\":true,\"options\":[{\"label\":\"苹果\"},{\"label\":\"梨\"}]}]}}");
+            Check("提问：解析出 2 题、选项和多选", ask != null && ask.Waits && ask.Questions.Count == 2 && ask.Questions[0].Options.Count == 2
+                && ask.Questions[0].Options[0].Description == "r" && !ask.Questions[0].Multi && ask.Questions[1].Multi && ask.Project == "demo");
+            var reply = Ai.AiEvent.AnswersReply(new[] { new KeyValuePair<string, string>("颜色？", "绿"), new KeyValuePair<string, string>("水果？", "苹果, 梨") });
+            Check("提问：回答格式", reply == "answers\n{\"颜色？\":\"绿\",\"水果？\":\"苹果, 梨\"}");
+            var codexAsk = Ai.AiEvent.FromHook("codex", "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"request_user_input\",\"tool_input\":{\"questions\":[{\"id\":\"a\",\"question\":\"尺寸？\",\"options\":[{\"label\":\"S\"},{\"label\":\"L\"}]}]}}");
+            Check("提问：Codex 只提醒，带选项", codexAsk != null && !codexAsk.Waits && codexAsk.Detail == "尺寸？\nS / L");
 
             sb.AppendLine($"{pass}/{total} passed");
             File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));

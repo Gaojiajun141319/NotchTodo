@@ -23,7 +23,7 @@ CSPROJ="$ROOT/NotchTodo.csproj"
 [ -f "$ISCC" ] || { echo "找不到 Inno Setup 编译器：$ISCC" >&2; exit 1; }
 
 VERSION="${VERSION:-$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$CSPROJ" | head -n1)}"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.1.0}"
 PUBLISH="$ROOT/bin/Release/publish"
 mkdir -p "$DIST"
 DIST="$(cd "$DIST" && pwd)"

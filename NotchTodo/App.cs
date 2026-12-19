@@ -129,7 +129,7 @@ namespace NotchTodo
                 Media.Music.Fake.Cover = bi;
             }
             // Dev aid: --preview-ai / --preview-ai-done  show a sample AI card.
-            foreach (var flag in new[] { "--preview-ai", "--preview-ai-done", "--preview-ai-doubao" })
+            foreach (var flag in new[] { "--preview-ai", "--preview-ai-done", "--preview-ai-doubao", "--preview-ai-ask" })
                 if (Array.IndexOf(Environment.GetCommandLineArgs(), flag) > 0)
                 {
                     var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
@@ -254,7 +254,7 @@ namespace NotchTodo
             on &= settings.AiEnabled;
             bool show = on && (ev.Kind == Ai.AiKind.Done ? wantDone : wantAsk);
 
-            if (ev.Kind == Ai.AiKind.Permission)
+            if (ev.Waits)   // permission request or question with options: answerable on the notch
             {
                 if (!show || !approve || window == null)
                 {

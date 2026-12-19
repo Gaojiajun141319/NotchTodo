@@ -7,7 +7,7 @@
 ; 相对路径都以本脚本所在的 installer\ 文件夹为基准。
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef ProjectDir
   #define ProjectDir "..\NotchTodo"

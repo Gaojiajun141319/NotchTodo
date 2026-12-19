@@ -14,6 +14,16 @@ namespace NotchTodo.Ai
 {
     enum AiKind { Permission, Ask, Done }
 
+    /// <summary>One multiple-choice question an AI asked (Claude's AskUserQuestion, a Codex / 豆包 choice card).</summary>
+    sealed class AiQuestion
+    {
+        public string Header = "", Text = "";
+        public bool Multi;
+        public List<AiOption> Options = new List<AiOption>();
+    }
+
+    sealed class AiOption { public string Label = "", Description = ""; }
+
     /// <summary>One thing an AI coding tool told us through its hook: a permission request, a question, or a finished reply.</summary>
     sealed class AiEvent
     {
@@ -31,6 +41,18 @@ namespace NotchTodo.Ai
         public Action Activate;
         /// <summary>The tool's own wording for the two answers ("跳过" / "去授权"); null = 拒绝 / 允许.</summary>
         public string DenyLabel, AllowLabel;
+        /// <summary>Questions with options that can be answered right on the notch; null = nothing to pick.</summary>
+        public List<AiQuestion> Questions;
+        /// <summary>Waits for an answer from us (permission, or questions to pick from).</summary>
+        public bool Waits => Kind == AiKind.Permission || Questions != null;
+
+        /// <summary>Reply that answers the questions: question text → chosen label(s), several joined with ", ".</summary>
+        public static string AnswersReply(IEnumerable<KeyValuePair<string, string>> answers)
+        {
+            var o = new JObj();
+            foreach (var kv in answers) o[kv.Key] = kv.Value;
+            return "answers\n" + Write(o, null);
+        }
 
         /// <summary>Answer a permission request: "allow" | "deny" | "" (let the tool ask as usual). Safe to call more than once.</summary>
         public Action<string> Reply = _ => { };
@@ -66,11 +88,24 @@ namespace NotchTodo.Ai
                         ev.Detail = Str(Get(input, "reason")) ?? Str(Get(input, "justification")) ?? Str(Get(input, "description")) ?? Compact(input);
                         return ev;
                     }
+                    if (tool == "request_user_input")
+                    {
+                        // Codex: show the question and its choices; it's answered in Codex itself.
+                        ev.Kind = AiKind.Ask;
+                        ev.Title = "在问你问题";
+                        var lines = (Arr(Get(input, "questions")) ?? new List<object>()).Select(Obj).Where(x => x != null).Select(x =>
+                        {
+                            var labels = (Arr(x["options"]) ?? new List<object>()).Select(op => op as string ?? Str(Get(op, "label"))).Where(l => !string.IsNullOrEmpty(l));
+                            return ((Str(x["question"]) ?? "") + "\n" + string.Join(" / ", labels)).Trim();
+                        }).Where(l => l.Length > 0).ToList();
+                        ev.Detail = lines.Count > 0 ? string.Join("\n", lines) : "需要你回到 Codex 里回答";
+                        return ev;
+                    }
                     if (tool != "AskUserQuestion") return null;
                     ev.Kind = AiKind.Ask;
                     ev.Title = "在问你问题";
-                    var q = Obj(Arr(Get(input, "questions"))?.FirstOrDefault());
-                    ev.Detail = Str(q?["question"]) ?? Str(Get(input, "question")) ?? "需要你回到对话里回答";
+                    ev.Questions = ParseQuestions(input);
+                    ev.Detail = ev.Questions?[0].Text ?? Str(Get(input, "question")) ?? "需要你回到对话里回答";
                     return ev;
                 case "Notification":
                     string type = Str(o["notification_type"]) ?? "";
@@ -87,6 +122,30 @@ namespace NotchTodo.Ai
                     return ev;
             }
             return null;
+        }
+
+        /// <summary>Claude's AskUserQuestion input → questions; null unless every question has options to pick.</summary>
+        static List<AiQuestion> ParseQuestions(object input)
+        {
+            var list = new List<AiQuestion>();
+            foreach (var qo in (Arr(Get(input, "questions")) ?? new List<object>()).Select(Obj))
+            {
+                if (qo == null) return null;
+                var q = new AiQuestion
+                {
+                    Text = Str(qo["question"]) ?? "", Header = Str(qo["header"]) ?? "",
+                    Multi = qo["multiSelect"] is JRaw r && r.Text == "true",
+                };
+                foreach (var oo in (Arr(qo["options"]) ?? new List<object>()))
+                {
+                    if (oo is string label) { q.Options.Add(new AiOption { Label = label }); continue; }
+                    var op = Obj(oo);
+                    if (Str(op?["label"]) is string l && l.Length > 0) q.Options.Add(new AiOption { Label = l, Description = Str(op["description"]) ?? "" });
+                }
+                if (q.Text.Length == 0 || q.Options.Count == 0) return null;
+                list.Add(q);
+            }
+            return list.Count > 0 ? list : null;
         }
 
         static string ProjectName(string cwd)
@@ -184,7 +243,8 @@ namespace NotchTodo.Ai
 
     /// <summary>
     /// Wire format between the hook process and the running app: a 4-byte little-endian length, then UTF-8.
-    /// Request = source + "\n" + the hook's stdin JSON. Reply = "allow" | "deny" | "".
+    /// Request = source + "\n" + the hook's stdin JSON.
+    /// Reply = "allow" | "deny" | "answers\n{question: label, …}" | "" (no decision).
     /// </summary>
     static class AiPipe
     {
@@ -251,14 +311,32 @@ namespace NotchTodo.Ai
                     try { pipe.Connect(600); } catch { return 0; }
                     AiPipe.Send(pipe, source + "\n" + json);
                     var answer = AiPipe.Receive(pipe);
-                    if (answer != "allow" && answer != "deny") return 0;
-
-                    var decision = new JObj { ["behavior"] = answer };
-                    if (answer == "deny") decision["message"] = "用户在 NotchTodo 刘海上拒绝了这个操作。";
-                    var output = new JObj
+                    JObj output;
+                    if (answer != null && answer.StartsWith("answers\n"))
                     {
-                        ["hookSpecificOutput"] = new JObj { ["hookEventName"] = "PermissionRequest", ["decision"] = decision },
-                    };
+                        // AskUserQuestion answered on the notch: allow the tool with the answers filled in.
+                        var answers = Obj(Parse(answer.Substring(8)));
+                        var input = Obj(Get(Parse(json), "tool_input"));
+                        if (answers == null || input == null) return 0;
+                        input["answers"] = answers;
+                        output = new JObj
+                        {
+                            ["hookSpecificOutput"] = new JObj
+                            {
+                                ["hookEventName"] = "PreToolUse", ["permissionDecision"] = "allow", ["updatedInput"] = input,
+                            },
+                        };
+                    }
+                    else if (answer == "allow" || answer == "deny")
+                    {
+                        var decision = new JObj { ["behavior"] = answer };
+                        if (answer == "deny") decision["message"] = "用户在 NotchTodo 刘海上拒绝了这个操作。";
+                        output = new JObj
+                        {
+                            ["hookSpecificOutput"] = new JObj { ["hookEventName"] = "PermissionRequest", ["decision"] = decision },
+                        };
+                    }
+                    else return 0;
                     var bytes = Encoding.ASCII.GetBytes(Write(output, null, asciiOnly: true) + "\n");
                     using (var stdout = Console.OpenStandardOutput()) { stdout.Write(bytes, 0, bytes.Length); stdout.Flush(); }
                 }
@@ -287,7 +365,7 @@ namespace NotchTodo.Ai
 
     /// <summary>
     /// Listens on a per-user named pipe for hook processes. Events are raised on the UI thread.
-    /// Non-blocking events are acknowledged at once; a permission request keeps its pipe open until
+    /// Non-blocking events are acknowledged at once; a permission request or a question keeps its pipe open until
     /// <see cref="AiEvent.Reply"/> is called, and raises <see cref="AiEvent.Cancelled"/> if the hook
     /// process goes away first.
     /// </summary>
@@ -378,7 +456,7 @@ namespace NotchTodo.Ai
                 ui.BeginInvoke(new Action(() => Received?.Invoke(ev)));
                 return;
             }
-            if (ev == null || ev.Kind != AiKind.Permission)
+            if (ev == null || !ev.Waits)
             {
                 try { AiPipe.Send(s, ""); } catch { }
                 s.Dispose();

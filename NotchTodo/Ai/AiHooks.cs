@@ -28,7 +28,8 @@ namespace NotchTodo.Ai
         static readonly Spec[] ClaudeSpecs =
         {
             new Spec { Event = "PermissionRequest", Timeout = 3600 },
-            new Spec { Event = "PreToolUse", Matcher = "AskUserQuestion", Timeout = 15, Async = true },
+            // Synchronous: Claude holds its question until we answer it (or hand it back with no output).
+            new Spec { Event = "PreToolUse", Matcher = "AskUserQuestion", Timeout = 3600 },
             new Spec { Event = "Notification", Timeout = 15, Async = true },
             new Spec { Event = "Stop", Timeout = 15, Async = true },
         };
@@ -38,6 +39,8 @@ namespace NotchTodo.Ai
             new Spec { Event = "PermissionRequest", Timeout = 3600 },
             // The desktop app asks for extra permissions through a request_permissions tool instead.
             new Spec { Event = "PreToolUse", Matcher = "request_permissions", Timeout = 15, Async = true },
+            // Questions: a hook can't answer them in Codex, so this is a heads-up with the question and its options.
+            new Spec { Event = "PreToolUse", Matcher = "request_user_input", Timeout = 15, Async = true },
             new Spec { Event = "Stop", Timeout = 15, Async = true },
         };
 

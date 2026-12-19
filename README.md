@@ -8,8 +8,8 @@
 
 鼠标一碰，便签落下；用完了，它又安静地退回去。
 
-[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.0.0.exe) ·
-[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.0.0-portable.zip) ·
+[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.1.0.exe) ·
+[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.1.0-portable.zip) ·
 [所有版本](https://github.com/Gaojiajun141319/NotchTodo/releases)
 
 Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 完全离线 · MIT 开源
@@ -28,7 +28,7 @@ Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 完全离线 · MIT 开源
 | **一句话设提醒** | 离线识别中文时间：“明天下午3点”“半小时后”“下班”，自动问你要不要设闹钟，可重复提醒。 |
 | **彩虹跑马灯** | 到点时一圈流光绕着刘海转，不抢焦点也不会错过。 |
 | **音乐与滚动歌词** | 歌名、歌词、进度、切歌都在刘海里，封面取色给刘海换上同色调。 |
-| **AI 提醒 · 一键代点** | Claude Code / Codex / 豆包要权限时弹卡片，直接点允许或拒绝；回答完了也会告诉你。 |
+| **AI 提醒 · 一键代点** | Claude Code / Codex / 豆包要权限时弹卡片，直接点允许或拒绝；Claude 的选择题直接点选项回答；回答完了也会告诉你。 |
 | **高度自定义** | 主题、颜色、透明度、尺寸、圆角、字体、停靠位置、收起时显示的内容，实时预览，可导入导出。 |
 | **轻巧流畅** | macOS 风格的弹簧动效，三档动效可选，老电脑也不卡。 |
 
@@ -47,6 +47,7 @@ Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 完全离线 · MIT 开源
 <img src="docs/images/ai.png" alt="AI 提醒">
 
 - **Claude Code / Codex（命令行）**：通过官方 Hooks 接入，在设置里一键开启。
+- **Claude 的选择题在刘海上答**：选项列成按钮，支持多选和一次多题；想自己写答案就交回终端。
 - **Codex 桌面版 / 豆包桌面版**：读取窗口上的按钮来提醒和代点，不改它们的任何设置；你正看着它们的窗口时不打扰。
 - 按钮文字支持模糊匹配，简繁中、英、日、韩、西、法、德、葡、俄语界面都能代点。
 
@@ -76,6 +77,7 @@ Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 完全离线 · MIT 开源
 | 网易云、QQ 音乐等：软件启动前已在播放的那首歌不显示进度 | 这些播放器只公开歌名，进度靠便签自己计时；把进度条拖到和播放器一致即可 |
 | 浏览器里的播放不显示 | 有意排除，避免看视频、刷网页时被打扰 |
 | 豆包、Codex 桌面版：只能处理**当前打开的对话**里的卡片 | 两者没有开放接口，只能读取窗口上正在显示的按钮 |
+| Codex、豆包的提问不能在刘海上直接回答，只提醒 | Codex 的钩子不能代填答案；豆包的选择卡片没有固定格式，按钮认不准，宁可不点 |
 | 代点按钮只认上面 10 种语言；其他语言只提醒、不代点 | 按按钮上的文字识别 |
 | Windows 7：没有 AI 提醒；音乐只认网易云 / QQ / 酷狗 / 酷我；提醒用托盘气泡 | Claude Code、Codex 不支持 Win7；系统媒体控制和通知中心从 Win10 才有 |
 | 不支持“每周一”这类按周循环的提醒 | 本版本尚未实现 |

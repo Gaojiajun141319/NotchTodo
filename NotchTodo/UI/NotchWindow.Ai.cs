@@ -32,6 +32,10 @@ namespace NotchTodo.UI
         DateTime aiHideAt;
         TextBlock aiClock;
         double aiAlong, aiDepth;
+        // question cards: which question is up, answers so far, options ticked on a multi-select question
+        int aiQIndex;
+        readonly List<KeyValuePair<string, string>> aiAnswers = new List<KeyValuePair<string, string>>();
+        readonly HashSet<int> aiPicked = new HashSet<int>();
 
         /// <summary>Card width (across the text), shared by all edges.</summary>
         double AiCardW => Math.Max(horizontal ? BannerAlong : 0, Math.Min(Math.Max(S.ExpandedWidth, 340), 480));
@@ -69,6 +73,34 @@ namespace NotchTodo.UI
             Deadline = DateTime.Now.AddMinutes(10),
         };
 
+        static AiEvent AiAskSample() => new AiEvent
+        {
+            Source = "claude", Kind = AiKind.Ask, Project = "my-app", Title = "在问你问题", Deadline = DateTime.Now.AddMinutes(10),
+            Questions = new List<AiQuestion>
+            {
+                new AiQuestion
+                {
+                    Header = "登录方式", Text = "登录页要支持哪种登录方式？",
+                    Options =
+                    {
+                        new AiOption { Label = "手机号 + 验证码", Description = "最常见，需要接短信服务" },
+                        new AiOption { Label = "微信扫码", Description = "需要公众号或开放平台账号" },
+                        new AiOption { Label = "邮箱 + 密码", Description = "最简单，不依赖第三方" },
+                    },
+                },
+                new AiQuestion
+                {
+                    Header = "页面", Text = "这次先做哪些页面？", Multi = true,
+                    Options =
+                    {
+                        new AiOption { Label = "登录", Description = "" },
+                        new AiOption { Label = "注册", Description = "" },
+                        new AiOption { Label = "忘记密码", Description = "" },
+                    },
+                },
+            },
+        };
+
         // ---------------------------------------------------------------- queue
 
         internal bool HasAi(AiEvent ev) => aiCurrent == ev || aiQueue.Contains(ev);
@@ -80,14 +112,14 @@ namespace NotchTodo.UI
             if (HasAi(ev)) return true;
             if (aiCurrent == null && !expanded) { Present(ev); return true; }
             // A permission request outranks a reply/question on screen; replies replace older replies.
-            if (aiCurrent != null && aiCurrent.Kind != AiKind.Permission && ev.Kind == AiKind.Permission && !expanded)
+            if (aiCurrent != null && !aiCurrent.Waits && ev.Waits && !expanded)
             {
                 Present(ev);
                 return true;
             }
-            if (ev.Kind == AiKind.Permission) aiQueue.Insert(aiQueue.Count(q => q.Kind == AiKind.Permission), ev);
-            else { aiQueue.RemoveAll(q => q.Kind != AiKind.Permission && q.Source == ev.Source && q.Project == ev.Project); aiQueue.Add(ev); }
-            if (aiCurrent != null && aiCurrent.Kind != AiKind.Permission && ev.Kind != AiKind.Permission && !expanded)
+            if (ev.Waits) aiQueue.Insert(aiQueue.Count(q => q.Waits), ev);
+            else { aiQueue.RemoveAll(q => !q.Waits && q.Source == ev.Source && q.Project == ev.Project); aiQueue.Add(ev); }
+            if (aiCurrent != null && !aiCurrent.Waits && !ev.Waits && !expanded)
             {
                 aiQueue.Remove(ev);
                 Present(ev);
@@ -129,7 +161,10 @@ namespace NotchTodo.UI
             SetGlow(AiIcons.MainColor(ev.Source));
             StartGlow();
             BeginAnimation(BannerProperty, Anim.Spring(1, 0.5, 0.7));
-            aiHideAt = ev.Kind == AiKind.Permission && AiCanApprove(ev) ? DateTime.MaxValue : DateTime.Now.AddSeconds(ev.Kind == AiKind.Done ? 8 : 12);
+            aiQIndex = 0;
+            aiAnswers.Clear();
+            aiPicked.Clear();
+            aiHideAt = ev.Waits && AiCanApprove(ev) ? DateTime.MaxValue : DateTime.Now.AddSeconds(ev.Kind == AiKind.Done ? 8 : 12);
             if (aiTimer == null)
             {
                 aiTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -142,7 +177,7 @@ namespace NotchTodo.UI
         void AiTick()
         {
             if (aiCurrent == null) { aiTimer.Stop(); return; }
-            if (aiCurrent.Kind == AiKind.Permission && aiClock != null && aiCurrent.Deadline > DateTime.MinValue)
+            if (aiCurrent.Waits && aiClock != null && aiCurrent.Deadline > DateTime.MinValue)
             {
                 var left = aiCurrent.Deadline - DateTime.Now;
                 if (left < TimeSpan.Zero) left = TimeSpan.Zero;
@@ -231,7 +266,7 @@ namespace NotchTodo.UI
             if (aiQueue.Count > 0)
                 right.Children.Add(new TextBlock { Text = "还有 " + aiQueue.Count + " 条", FontSize = 11, Foreground = sub, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
             var clock = new TextBlock { FontSize = 11, Foreground = sub, VerticalAlignment = VerticalAlignment.Center, Text = ev.At.ToString("HH:mm") };
-            if (ev.Kind == AiKind.Permission && AiCanApprove(ev)) aiClock = clock;
+            if (ev.Waits && AiCanApprove(ev)) aiClock = clock;
             right.Children.Add(clock);
             head.Children.Add(right);
             var left = new StackPanel { Orientation = Orientation.Horizontal };
@@ -267,6 +302,15 @@ namespace NotchTodo.UI
             });
             head.Children.Add(left);
             sp.Children.Add(head);
+
+            var acc = AccentBrush.Color;
+            bool picking = ev.Questions != null && AiCanApprove(ev);
+            if (picking)
+            {
+                BuildQuestion(sp, ev, ink, sub, fg, lightBg, acc);
+                Finish(sp, W);
+                return;
+            }
 
             sp.Children.Add(new TextBlock { Text = ev.Title, FontSize = 13.5, Foreground = ink, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 5) });
 
@@ -304,32 +348,7 @@ namespace NotchTodo.UI
 
             // buttons: macOS alert style — equal-width rounded rectangles in one row, default action on the right
             var buttons = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(-3, 0, -3, 0) };
-            var acc = AccentBrush.Color;
-            var onAcc = Luma(acc) > 0.55 ? Color.FromRgb(0x24, 0x18, 0x00) : Colors.White;
-            Border Btn(string text, Action click, bool primary = false)
-            {
-                Color rest = primary ? acc : Color.FromArgb((byte)(lightBg ? 0x17 : 0x24), fg.R, fg.G, fg.B);
-                Color hover = primary ? LerpColor(acc, Colors.White, 0.14)
-                                      : Color.FromArgb((byte)(lightBg ? 0x22 : 0x33), fg.R, fg.G, fg.B);
-                Color press = primary ? LerpColor(acc, Colors.Black, 0.12) : Color.FromArgb((byte)(lightBg ? 0x2C : 0x42), fg.R, fg.G, fg.B);
-                var brush = new SolidColorBrush(rest);
-                var b = new Border
-                {
-                    Height = 28, CornerRadius = new CornerRadius(7), Margin = new Thickness(3, 0, 3, 0), Background = brush,
-                    Cursor = Cursors.Hand,
-                    Child = new TextBlock
-                    {
-                        Text = text, FontSize = 12.5, FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
-                        Foreground = primary ? new SolidColorBrush(onAcc) : ink, TextTrimming = TextTrimming.CharacterEllipsis,
-                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 1),
-                    },
-                };
-                b.MouseEnter += (s, e) => brush.Color = hover;
-                b.MouseLeave += (s, e) => brush.Color = rest;
-                b.MouseLeftButtonDown += (s, e) => { brush.Color = press; e.Handled = true; };
-                b.MouseLeftButtonUp += (s, e) => { e.Handled = true; brush.Color = hover; click(); };
-                return b;
-            }
+            Border Btn(string text, Action click, bool primary = false) => AiButton(text, click, primary, ink, fg, lightBg, acc);
             switch (ev.Kind)
             {
                 case AiKind.Permission when AiCanApprove(ev):
@@ -366,7 +385,11 @@ namespace NotchTodo.UI
             if (buttons.Children.Count == 1) { buttons.HorizontalAlignment = HorizontalAlignment.Right; buttons.Width = 96; }
             if (aiExpandedText) aiHideAt = DateTime.MaxValue;
             sp.Children.Add(buttons);
+            Finish(sp, W);
+        }
 
+        void Finish(StackPanel sp, double W)
+        {
             sp.Width = W - 32;
             sp.Measure(new Size(W - 32, double.PositiveInfinity));
             double H = Math.Min(AiCardMaxH, sp.DesiredSize.Height + sp.Margin.Top + sp.Margin.Bottom);
@@ -376,6 +399,162 @@ namespace NotchTodo.UI
             aiCard.Height = H;
             aiAlong = horizontal ? W : H;
             aiDepth = horizontal ? H : W;
+        }
+
+        /// <summary>macOS alert-style button: equal-width rounded rectangle; the default action is filled with the accent.</summary>
+        Border AiButton(string text, Action click, bool primary, Brush ink, Color fg, bool lightBg, Color acc)
+        {
+            var onAcc = Luma(acc) > 0.55 ? Color.FromRgb(0x24, 0x18, 0x00) : Colors.White;
+            Color rest = primary ? acc : Color.FromArgb((byte)(lightBg ? 0x17 : 0x24), fg.R, fg.G, fg.B);
+            Color hover = primary ? LerpColor(acc, Colors.White, 0.14)
+                                  : Color.FromArgb((byte)(lightBg ? 0x22 : 0x33), fg.R, fg.G, fg.B);
+            Color press = primary ? LerpColor(acc, Colors.Black, 0.12) : Color.FromArgb((byte)(lightBg ? 0x2C : 0x42), fg.R, fg.G, fg.B);
+            var brush = new SolidColorBrush(rest);
+            var b = new Border
+            {
+                Height = 28, CornerRadius = new CornerRadius(7), Margin = new Thickness(3, 0, 3, 0), Background = brush,
+                Cursor = Cursors.Hand,
+                Child = new TextBlock
+                {
+                    Text = text, FontSize = 12.5, FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = primary ? new SolidColorBrush(onAcc) : ink, TextTrimming = TextTrimming.CharacterEllipsis,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 1),
+                },
+            };
+            b.MouseEnter += (s, e) => brush.Color = hover;
+            b.MouseLeave += (s, e) => brush.Color = rest;
+            b.MouseLeftButtonDown += (s, e) => { brush.Color = press; e.Handled = true; };
+            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; brush.Color = hover; click(); };
+            return b;
+        }
+
+        /// <summary>
+        /// A question with its options as a list of rows, one question at a time ("2/3").
+        /// Single choice: clicking a row answers it. Multiple choice: rows tick on and off, then 确定.
+        /// The last answer sends everything back to the tool; 交给 X lets the tool ask in its own window.
+        /// </summary>
+        void BuildQuestion(StackPanel sp, AiEvent ev, Brush ink, Brush sub, Color fg, bool lightBg, Color acc)
+        {
+            var qs = ev.Questions;
+            var q = qs[Math.Min(aiQIndex, qs.Count - 1)];
+
+            var title = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+            if (qs.Count > 1)
+            {
+                var step = new TextBlock { Text = (aiQIndex + 1) + " / " + qs.Count, FontSize = 11.5, Foreground = sub, VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(step, Dock.Right);
+                title.Children.Add(step);
+            }
+            title.Children.Add(new TextBlock
+            {
+                Text = q.Header.Length > 0 ? ev.Title + " · " + q.Header : ev.Title, FontSize = 13.5, Foreground = ink,
+                FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            sp.Children.Add(title);
+            sp.Children.Add(new TextBlock
+            {
+                Text = q.Text + (q.Multi ? "（可多选）" : ""), Foreground = ink, FontSize = 12.5, TextWrapping = TextWrapping.Wrap,
+                MaxHeight = 4 * 18, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 10), ToolTip = q.Text,
+            });
+
+            var list = new StackPanel();
+            for (int i = 0; i < q.Options.Count; i++)
+            {
+                int idx = i;
+                var op = q.Options[i];
+                bool on = aiPicked.Contains(i);
+                Color rest = on ? Color.FromArgb(0x40, acc.R, acc.G, acc.B) : Color.FromArgb((byte)(lightBg ? 0x12 : 0x1C), fg.R, fg.G, fg.B);
+                Color hover = on ? Color.FromArgb(0x55, acc.R, acc.G, acc.B) : Color.FromArgb((byte)(lightBg ? 0x20 : 0x30), fg.R, fg.G, fg.B);
+                var brush = new SolidColorBrush(rest);
+                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                text.Children.Add(new TextBlock { Text = op.Label, FontSize = 12.5, Foreground = ink, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                if (op.Description.Length > 0)
+                    text.Children.Add(new TextBlock
+                    {
+                        Text = op.Description, FontSize = 11, Foreground = sub, TextWrapping = TextWrapping.Wrap,
+                        MaxHeight = 2 * 15, LineHeight = 15, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0),
+                    });
+                var row = new DockPanel();
+                // number badge (single) or tick box (multi)
+                var mark = new Border
+                {
+                    Width = 18, Height = 18, CornerRadius = new CornerRadius(q.Multi ? 5 : 9), Margin = new Thickness(0, 0, 9, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = on ? new SolidColorBrush(acc) : Brushes.Transparent,
+                    BorderThickness = new Thickness(on ? 0 : 1.2),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x70, fg.R, fg.G, fg.B)),
+                    Child = on
+                        ? (UIElement)new System.Windows.Shapes.Path
+                        {
+                            Data = Geometry.Parse("M4.5,9.2 L7.6,12.2 L13.5,5.8"), StrokeThickness = 2,
+                            Stroke = new SolidColorBrush(Luma(acc) > 0.55 ? Color.FromRgb(0x24, 0x18, 0x00) : Colors.White),
+                            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                        }
+                        : new TextBlock
+                        {
+                            Text = q.Multi ? "" : (i + 1).ToString(), FontSize = 10.5, Foreground = sub,
+                            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                        },
+                };
+                DockPanel.SetDock(mark, Dock.Left);
+                row.Children.Add(mark);
+                row.Children.Add(text);
+                var b = new Border
+                {
+                    Background = brush, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 0, 0, 5), Cursor = Cursors.Hand, Child = row, ToolTip = op.Description.Length > 40 ? op.Description : null,
+                };
+                b.MouseEnter += (s, e) => brush.Color = hover;
+                b.MouseLeave += (s, e) => brush.Color = rest;
+                b.MouseLeftButtonDown += (s, e) => e.Handled = true;
+                b.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    if (!q.Multi) { AiAnswerQuestion(ev, q.Text, op.Label); return; }
+                    if (!aiPicked.Remove(idx)) aiPicked.Add(idx);
+                    BuildAiContent();
+                    UpdateShape();
+                };
+                list.Children.Add(b);
+            }
+            sp.Children.Add(new ScrollViewer
+            {
+                Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, PanningMode = PanningMode.VerticalOnly,
+                MaxHeight = Math.Max(120, AiCardMaxH - 190), Margin = new Thickness(0, 0, 0, 7),
+            });
+
+            var buttons = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(-3, 0, -3, 0) };
+            var back = AiButton("交给 " + ev.SourceName, () =>
+            {
+                if (ev.InApp) System.Threading.ThreadPool.QueueUserWorkItem(_ => (ev.Activate ?? Ai.CodexUi.Activate)());
+                Answer("");
+            }, false, ink, fg, lightBg, acc);
+            back.ToolTip = "不在这里回答，交回 " + ev.SourceName + " 自己的窗口里选";
+            buttons.Children.Add(back);
+            if (q.Multi)
+            {
+                var ok = AiButton(aiPicked.Count > 0 ? "确定（" + aiPicked.Count + "）" : "确定", () =>
+                {
+                    if (aiPicked.Count == 0) return;
+                    AiAnswerQuestion(ev, q.Text, string.Join(", ", aiPicked.OrderBy(x => x).Select(x => q.Options[x].Label)));
+                }, true, ink, fg, lightBg, acc);
+                if (aiPicked.Count == 0) ok.Opacity = 0.45;
+                buttons.Children.Add(ok);
+            }
+            if (buttons.Children.Count == 1) { buttons.HorizontalAlignment = HorizontalAlignment.Right; buttons.Width = 110; }
+            sp.Children.Add(buttons);
+        }
+
+        void AiAnswerQuestion(AiEvent ev, string question, string answer)
+        {
+            if (aiCurrent != ev) return;
+            aiAnswers.RemoveAll(kv => kv.Key == question);
+            aiAnswers.Add(new KeyValuePair<string, string>(question, answer));
+            aiPicked.Clear();
+            aiQIndex++;
+            if (aiQIndex >= ev.Questions.Count) { Answer(AiEvent.AnswersReply(aiAnswers)); return; }
+            BuildAiContent();
+            UpdateShape();
         }
     }
 

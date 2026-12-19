@@ -406,9 +406,9 @@ namespace NotchTodo.UI
                 if (on())
                 {
                     rows.Add(ToggleRow("需要你确认时提醒", ask, v => { setAsk(v); Refresh(); }, source == "doubao" ? "「工作」模式请求权限（输入框旁的权限设为「始终询问」时）" : "请求权限、向你提问"));
-                    if (ask()) rows.Add(ToggleRow("在刘海上直接允许 / 拒绝", approve, setApprove,
-                        source == "codex" || source == "doubao" ? name + " 的权限卡片由便签替你点「允许一次 / 拒绝」；关掉则只提醒"
-                                          : "关掉则只提醒，仍在 " + name + " 里点确认"));
+                    if (ask()) rows.Add(ToggleRow("在刘海上直接允许、回答", approve, setApprove,
+                        source == "codex" || source == "doubao" ? name + " 的权限卡片和选择题由便签替你点；关掉则只提醒"
+                                          : "权限请求点允许 / 拒绝，选择题直接点选项；关掉则只提醒，仍在 " + name + " 里操作"));
                     rows.Add(ToggleRow(source == "doubao" ? "回答完成时提醒" : "回复完成时提醒", done, setDone, "显示回复开头，可展开全文、复制"));
                 }
                 sp.Children.Add(Card(rows.ToArray()));
@@ -427,12 +427,15 @@ namespace NotchTodo.UI
             sp.Children.Add(Caption("通用"));
             sp.Children.Add(Card(
                 ToggleRow("弹出时播放提示音", () => S.AiSound, v => S.AiSound = v),
-                SliderRow("权限请求等待", 1, 50, 1, () => S.AiWaitMinutes, v => S.AiWaitMinutes = (int)v, "{0:0} 分钟",
-                    "这么久还没点，就交回原软件自己的确认框。便签没开着时也一样由原软件处理")));
+                SliderRow("等你回应", 1, 50, 1, () => S.AiWaitMinutes, v => S.AiWaitMinutes = (int)v, "{0:0} 分钟",
+                    "权限请求或选择题这么久还没点，就交回原软件自己处理。便签没开着时也一样由原软件处理")));
             var demos = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, -8, 0, 0) };
             demos.Children.Add(PushButton("预览权限请求", () => apply("ai")));
             var d2 = PushButton("预览回复完成", () => apply("ai-done"));
             demos.Children.Add(d2);
+            var d3 = PushButton("预览选择题", () => apply("ai-ask"));
+            d3.Margin = d2.Margin;
+            demos.Children.Add(d3);
             sp.Children.Add(demos);
             return sp;
         }
