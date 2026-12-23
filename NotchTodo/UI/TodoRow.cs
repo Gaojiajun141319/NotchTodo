@@ -391,12 +391,17 @@ namespace NotchTodo.UI
                 Foreground = Text.Foreground, CaretBrush = Text.Foreground, SelectionBrush = Text.Foreground,
                 TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap,
                 Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0),
-                AcceptsReturn = false, MaxLength = 500,
+                MaxHeight = lineH * 8, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             };
+            NoteInput.Configure(editor);
             Grid.SetColumn(editor, 1);
             editor.PreviewKeyDown += (s, e) =>
             {
-                if (e.Key == Key.Enter) { e.Handled = true; EndEdit(true); }
+                if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    NoteInput.Enter(editor, Keyboard.Modifiers == ModifierKeys.Shift, () => EndEdit(true));
+                }
                 else if (e.Key == Key.Escape) { e.Handled = true; EndEdit(false); }
             };
             editor.LostKeyboardFocus += (s, e) => EndEdit(true);

@@ -118,9 +118,10 @@ namespace NotchTodo.UI
                 FontFamily = UiFont, FontSize = S.FontSize * 0.93,
                 Padding = new Thickness(9, 0, 30, 0),
                 VerticalContentAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap, AcceptsReturn = false,
-                MaxLength = 500,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             };
+            NoteInput.Configure(input);
             placeholder = new TextBlock
             {
                 Text = "写点什么，回车记下",
@@ -166,7 +167,11 @@ namespace NotchTodo.UI
 
             input.PreviewKeyDown += (s, e) =>
             {
-                if (e.Key == Key.Enter) { e.Handled = true; if (!historyMode) AddTodo(); }
+                if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    if (!historyMode) NoteInput.Enter(input, Keyboard.Modifiers == ModifierKeys.Shift, AddTodo);
+                }
             };
             input.TextChanged += (s, e) =>
             {
@@ -543,6 +548,7 @@ namespace NotchTodo.UI
             }
 
             tickerLine.Visibility = Visibility.Visible;
+            if (mode == "ticker" || mode == "next") text = NoteInput.SingleLine(text);
             fringeDot.Visibility = showDot ? Visibility.Visible : Visibility.Collapsed;
             fringeAlarm.Visibility = showAlarm ? Visibility.Visible : Visibility.Collapsed;
             fringeAlarm.SetColor(alarmBrush);
@@ -1077,6 +1083,7 @@ namespace NotchTodo.UI
         {
             if (on == historyMode) return;
             historyMode = on;
+            input.AcceptsReturn = !on;
             EditingRow?.EndEdit(true);
             if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null; }
 
