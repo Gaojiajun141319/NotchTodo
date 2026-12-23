@@ -208,6 +208,8 @@ namespace NotchTodo.UI
             Closed += (s, e) =>
             {
                 SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+                playback?.Stop();
+                playback = null;
                 StopShapeFrames();
                 trimTimer?.Stop();
                 watcher?.Dispose();
@@ -554,6 +556,33 @@ namespace NotchTodo.UI
             || revealHold
             || previewHold;
 
+        NotchPlayback playback;
+
+        void Travel(DoubleAnimation spring, Action completed = null)
+        {
+            if (Anim.Rich && Anim.Speed > 0 && IsLoaded && spring.Duration.TimeSpan > TimeSpan.Zero)
+            {
+                double current = Progress;
+                if (playback == null)
+                {
+                    // A previous WPF animation can still hold the dependency property.
+                    SetCurrentValue(ProgressProperty, current);
+                    BeginAnimation(ProgressProperty, null);
+                    playback = new NotchPlayback(Dispatcher, value => Progress = value);
+                }
+                playback.Start(current, spring, () =>
+                {
+                    playback = null;
+                    completed?.Invoke();
+                });
+                return;
+            }
+
+            playback?.Stop();
+            playback = null;
+            BeginAnimation(ProgressProperty, spring.Then(completed));
+        }
+
         void Expand()
         {
             if (expanded || hiddenForFullscreen || aiShown) return;
@@ -566,7 +595,7 @@ namespace NotchTodo.UI
             if (musicPage != null) SetPage(OpeningPage(), false);
             targetH = TargetPanelH();
             Anim.Set(this, PanelHProperty, targetH);
-            BeginAnimation(ProgressProperty, Anim.Spring(1, 0.52, 0.76));
+            Travel(Anim.Spring(1, 0.52, 0.76));
         }
 
         internal void Collapse()
@@ -582,7 +611,7 @@ namespace NotchTodo.UI
             if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null; }
             FinalizeUndo();
             if (IsKeyboardFocusWithin) Keyboard.ClearFocus();
-            BeginAnimation(ProgressProperty, Anim.Spring(0, 0.38, 1.0).Then(() =>
+            Travel(Anim.Spring(0, 0.38, 1.0), () =>
             {
                 if (expanded) return;
                 if (historyMode) SetHistoryMode(false, false);
@@ -591,7 +620,7 @@ namespace NotchTodo.UI
                 AiPump();
                 EnsureMeter();
                 ScheduleTrim(30);
-            }));
+            });
         }
 
         DispatcherTimer trimTimer;

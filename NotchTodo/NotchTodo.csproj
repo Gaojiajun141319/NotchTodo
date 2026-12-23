@@ -10,7 +10,7 @@
     <RootNamespace>NotchTodo</RootNamespace>
     <AssemblyName>NotchTodo</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.3</Version>
+    <Version>1.1.4</Version>
     <Authors>JiajunBaobao</Authors>
     <Product>NotchTodo</Product>
     <Description>A notch-style todo sticky note that docks to the top edge of the screen.</Description>

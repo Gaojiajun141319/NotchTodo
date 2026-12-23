@@ -8,8 +8,8 @@
 
 鼠标一碰，便签落下；用完了，它又安静地退回去。
 
-[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.1.3.exe) ·
-[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.1.3-portable.zip) ·
+[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.1.4.exe) ·
+[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.1.4-portable.zip) ·
 [所有版本](https://github.com/Gaojiajun141319/NotchTodo/releases)
 
 Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 完全离线 · MIT 开源
