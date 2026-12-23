@@ -21,7 +21,7 @@ namespace NotchTodo.UI
     /// </summary>
     sealed class TodoRow : Border
     {
-        const double CheckCol = 16 + 14;   // checkbox + gap; separators start here
+        const double CheckCol = 16 + 14;   // separators and metadata start here
 
         public readonly TodoItem Item;
         public readonly bool IsHistory;
@@ -35,6 +35,7 @@ namespace NotchTodo.UI
         public readonly Grid Fg;
         readonly TranslateTransform slide = new TranslateTransform();
         readonly Border delBg;
+        readonly Button rowAction;
         readonly Rectangle separator;
         readonly SolidColorBrush flash = new SolidColorBrush(Colors.Transparent);
         public readonly CheckMark Check;
@@ -122,6 +123,19 @@ namespace NotchTodo.UI
             Fg.Children.Add(Check);
             Fg.Children.Add(Text);
             Fg.Children.Add(Time);
+            rowAction = BuildRowAction();
+            Fg.Children.Add(rowAction);
+            if (update == null) Text.Margin = new Thickness(ActionInset, 0, 0, 0);
+            else if (host.ListWidth >= 245)
+                Time.Margin = new Thickness(rowAction.Width, 2, 0, 0);
+            Time.TextTrimming = TextTrimming.CharacterEllipsis;
+            ShowRowAction(false);
+            MouseEnter += (_, __) => ShowRowAction(true);
+            MouseLeave += (_, __) =>
+            {
+                ShowRowAction(false);
+                if (textExpanded && !pressed) ExpandText(false);
+            };
             root.Children.Add(delBg);
             root.Children.Add(Fg);
             root.Children.Add(separator);
@@ -144,7 +158,77 @@ namespace NotchTodo.UI
             hoverT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
             hoverT.Tick += (s, e) => { hoverT.Stop(); ExpandText(true); };
             Text.MouseEnter += (s, e) => { if (!swiping && editor == null) hoverT.Start(); };
-            Text.MouseLeave += (s, e) => { hoverT.Stop(); if (textExpanded && !pressed) ExpandText(false); };
+            Text.MouseLeave += (s, e) => hoverT.Stop();
+        }
+
+        // Reserve space next to the check even when hidden, so hovering never reflows a note.
+        double ActionInset => host.ListWidth < 210 ? 16 : 22;
+
+        Button BuildRowAction()
+        {
+            bool skip = update != null;
+            bool compact = host.ListWidth < 245;
+            var icon = new Path
+            {
+                Width = 13, Height = 14, Stroke = host.TextBrush, StrokeThickness = 1.35,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Data = Geometry.Parse(skip ? "M2,2.5 L11,11.5 M11,2.5 L2,11.5" :
+                    "M0.8,3.2 H12.2 M4.3,3.2 V1.2 H8.7 V3.2 M2.1,3.2 L2.8,12 Q2.9,13 4,13 H9 Q10.1,13 10.2,12 L10.9,3.2 M5,5.8 V10.2 M8,5.8 V10.2")
+            };
+            var label = new TextBlock { Text = "跳过此版", FontFamily = host.UiFont, FontSize = 11,
+                Foreground = host.TextBrush, VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center };
+            bool wide = skip && !compact && host.S.FontSize <= 18;
+            var tile = new Border { CornerRadius = new CornerRadius(5), Background = Brushes.Transparent,
+                Child = wide ? (UIElement)label : icon };
+            var button = new Button
+            {
+                Width = wide ? 56 : 24, Height = 20,
+                Focusable = false, Cursor = Cursors.Hand, Content = tile,
+                Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) },
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = skip ? "跳过此版本" : "删除备忘 · 4 秒内可撤销",
+                Margin = skip ? new Thickness(compact ? 3 : 23, -5, 0, -7)
+                              : new Thickness(CheckCol + ActionInset - 28, -2, 0, -2),
+                Opacity = 0, IsHitTestVisible = false
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, skip ? "跳过此版本" : "删除备忘");
+            var danger = new SolidColorBrush(host.TextBrush.Color.R > 155 ?
+                Color.FromRgb(255, 109, 104) : Color.FromRgb(181, 36, 39));
+            var tint = new SolidColorBrush(Color.FromArgb(32, 255, 65, 61));
+            void Highlight(bool hot)
+            {
+                icon.Stroke = label.Foreground = hot ? danger : host.TextBrush;
+                tile.Background = hot ? tint : Brushes.Transparent;
+                button.BeginAnimation(OpacityProperty, null);
+                button.Opacity = hot ? 1 : .58;
+            }
+            button.MouseEnter += (_, __) => Highlight(true);
+            button.MouseLeave += (_, __) => Highlight(false);
+            button.Click += (_, e) =>
+            {
+                e.Handled = true;
+                if (Leaving || Completing || editor != null || swiping || update?.Busy == true || !button.IsHitTestVisible) return;
+                ShowRowAction(false);
+                if (skip) update.Skip();
+                else host.DeleteRow(this);
+            };
+            Grid.SetRow(button, skip ? 1 : 0);
+            Grid.SetColumnSpan(button, 2);
+            return button;
+        }
+
+        void ShowRowAction(bool visible)
+        {
+            bool show = visible && editor == null && !swiping && !Leaving && !Completing && update?.Busy != true;
+            rowAction.IsHitTestVisible = show;
+            rowAction.Visibility = show ? Visibility.Visible : Visibility.Hidden;
+            if (!show) return;
+            rowAction.BeginAnimation(OpacityProperty, null);
+            rowAction.Opacity = .58;
+            if (Anim.Speed > 0)
+                rowAction.BeginAnimation(OpacityProperty, Anim.Curve(.58, .12, Anim.EaseOut, from: 0));
         }
 
         public bool ShowSeparator { set => separator.Visibility = value ? Visibility.Visible : Visibility.Collapsed; }
@@ -155,6 +239,8 @@ namespace NotchTodo.UI
             // The ⏰ glyph is reused: take it out of its old container first, or WPF refuses to re-host it
             // ("already the logical child of another element") and the row is left with no text at all.
             if (alarm.Parent is InlineUIContainer old) old.Child = null;
+            // WPF trimming can leave the last visible line blank before an explicit newline.
+            Text.TextTrimming = NoteInput.HasBreak(Item.Text) ? TextTrimming.None : TextTrimming.CharacterEllipsis;
             Text.Inlines.Clear();
             if (Item.HasReminder && !IsHistory)
             {
@@ -268,7 +354,7 @@ namespace NotchTodo.UI
                 TextWrapping = TextWrapping.Wrap,
                 LineHeight = lineH, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             };
-            double w = Text.ActualWidth > 0 ? Text.ActualWidth : host.ListWidth - CheckCol;
+            double w = Text.ActualWidth > 0 ? Text.ActualWidth : host.ListWidth - CheckCol - Text.Margin.Left;
             probe.Measure(new Size(w, double.PositiveInfinity));
             return probe.DesiredSize.Height;
         }
@@ -291,7 +377,7 @@ namespace NotchTodo.UI
         {
             if (editor != null || Leaving || Completing) return;
             var src = e.OriginalSource as DependencyObject;
-            if (IsWithin(src, Check) || IsWithin(src, alarm)) return;
+            if (IsWithin(src, Check) || IsWithin(src, alarm) || IsWithin(src, rowAction)) return;
             pressed = true;
             swiping = false;
             downPt = e.GetPosition(this);
@@ -312,6 +398,7 @@ namespace NotchTodo.UI
                 if (Math.Abs(dx) > 6 && Math.Abs(dx) > Math.Abs(dy) * 1.2)
                 {
                     swiping = true;
+                    ShowRowAction(false);
                     hoverT.Stop();
                     host.SwipeStarted();
                 }
@@ -371,6 +458,7 @@ namespace NotchTodo.UI
 
         void SpringBack()
         {
+            ShowRowAction(IsMouseOver);
             slide.BeginAnimation(TranslateTransform.XProperty, Anim.Spring(0, 0.38, 0.72));
             delBg.BeginAnimation(OpacityProperty, Anim.Curve(0, 0.2, Anim.EaseOut));
         }
@@ -383,6 +471,7 @@ namespace NotchTodo.UI
         {
             if (editor != null || IsHistory || Leaving || Completing) return;
             hoverT.Stop();
+            ShowRowAction(false);
             editor = new TextBox
             {
                 Text = Item.Text,
@@ -394,6 +483,7 @@ namespace NotchTodo.UI
                 MaxHeight = lineH * 8, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             };
             NoteInput.Configure(editor);
+            editor.Margin = Text.Margin;
             Grid.SetColumn(editor, 1);
             editor.PreviewKeyDown += (s, e) =>
             {
@@ -437,6 +527,7 @@ namespace NotchTodo.UI
             Fg.Children.Remove(ed);
             Text.Visibility = Visibility.Visible;
             host.OnEditEnded(this);
+            ShowRowAction(IsMouseOver);
         }
     }
 }

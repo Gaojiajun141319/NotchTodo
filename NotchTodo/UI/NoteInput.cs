@@ -20,6 +20,9 @@ namespace NotchTodo.UI
             DataObject.AddPastingHandler(box, OnPaste);
         }
 
+        internal static bool HasBreak(string text) => text != null &&
+            (text.Contains("\n") || text.Contains("\r") || text.Contains("\u2028") || text.Contains("\u2029"));
+
         internal static string SingleLine(string text) =>
             text.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ')
                 .Replace('\u2028', ' ').Replace('\u2029', ' ');

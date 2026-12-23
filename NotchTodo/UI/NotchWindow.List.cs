@@ -870,7 +870,7 @@ namespace NotchTodo.UI
             var ghost = new TextBlock
             {
                 Text = text, FontFamily = row.Text.FontFamily, FontSize = row.Text.FontSize, Foreground = TextBrush,
-                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.Wrap, TextTrimming = row.Text.TextTrimming,
                 TextAlignment = TextAlignment.Right,
                 LineHeight = row.Text.LineHeight, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                 Width = row.Text.ActualWidth, MaxHeight = row.Text.MaxHeight,
