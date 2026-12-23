@@ -8,11 +8,11 @@
 
 鼠标一碰，便签落下；用完了，它又安静地退回去。
 
-[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.1.5.exe) ·
-[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.1.5-portable.zip) ·
+[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.1.6.exe) ·
+[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.1.6-portable.zip) ·
 [所有版本](https://github.com/Gaojiajun141319/NotchTodo/releases)
 
-Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 完全离线 · MIT 开源
+Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 本地存储 · MIT 开源
 
 </div>
 
@@ -68,7 +68,13 @@ Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 完全离线 · MIT 开源
 
 <img src="docs/images/arch.png" alt="工作原理">
 
-全部在本机完成，不联网，不上传任何数据。待办和设置以 JSON 存在程序目录的 `data\` 里，便携版拷走就能用。
+备忘录离线可用。默认每天访问 GitHub Releases 检查更新，仅在勾选后下载程序，不发送备忘内容。可在「设置 → 行为 → 软件更新」关闭自动检查。待办和设置以 JSON 存在程序目录的 `data\` 里，便携版拷走就能用。
+
+## 软件更新
+
+- 从 v1.1.6 开始，收起的刘海会穿插显示新版本。展开后点击首行正文查看版本说明，勾选以下载并重启，左滑跳过该版本。更新行独立于待办和历史记录。
+- 可从托盘或「设置 → 行为」手动检查。旧版本需要手动升级一次。程序目录只读时请手动下载安装包。
+- 自动升级只替换主程序，保留 data、字体和依赖。发布时需同时提供签名清单 update.json 和匹配的 NotchTodo.update.bin。若依赖发生变化，请使用完整安装包。分支项目独立发布时需替换更新源和验签公钥。
 
 ## ⚠️ 当前版本的限制
 

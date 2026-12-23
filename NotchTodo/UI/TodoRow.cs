@@ -31,6 +31,7 @@ namespace NotchTodo.UI
         public bool Completing;
 
         readonly NotchWindow host;
+        readonly Updates update;
         public readonly Grid Fg;
         readonly TranslateTransform slide = new TranslateTransform();
         readonly Border delBg;
@@ -50,9 +51,10 @@ namespace NotchTodo.UI
         readonly DispatcherTimer hoverT;
         bool textExpanded;
 
-        public TodoRow(NotchWindow host, TodoItem item, bool history)
+        public TodoRow(NotchWindow host, TodoItem item, bool history, Updates update = null)
         {
             this.host = host;
+            this.update = update;
             Item = item;
             IsHistory = history;
             var S = host.S;
@@ -76,7 +78,7 @@ namespace NotchTodo.UI
                 Margin = new Thickness(0, 3, 0, 3),
                 Child = new TextBlock
                 {
-                    Text = "删除", Foreground = Brushes.White, FontFamily = host.UiFont, FontSize = 13,
+                    Text = update == null ? "删除" : "跳过此版", Foreground = Brushes.White, FontFamily = host.UiFont, FontSize = 13,
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 14, 0),
                 },
@@ -93,7 +95,7 @@ namespace NotchTodo.UI
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            Check.Clicked += () => host.OnCheckClicked(this);
+            Check.Clicked += async () => { if (update != null) await update.Install(); else host.OnCheckClicked(this); };
 
             Text = new TextBlock
             {
@@ -136,7 +138,7 @@ namespace NotchTodo.UI
             Fg.MouseMove += OnMove;
             Fg.MouseLeftButtonUp += OnUp;
             // Right-click: add / change a reminder for any todo (not only auto-detected ones).
-            Fg.MouseRightButtonUp += (s2, e2) => { e2.Handled = true; if (!IsHistory && !Leaving && host.EditingRow != this) host.OpenReminderEditor(this); };
+            Fg.MouseRightButtonUp += (s2, e2) => { e2.Handled = true; if (update == null && !IsHistory && !Leaving && host.EditingRow != this) host.OpenReminderEditor(this); };
             Fg.LostMouseCapture += OnLostCapture;
 
             hoverT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
@@ -345,13 +347,13 @@ namespace NotchTodo.UI
             if (wasSwiping)
             {
                 host.SwipeEnded();
-                if (slide.X < -ActualWidth * 0.4 || vx < -0.9) host.DeleteRow(this);
+                if (slide.X < -ActualWidth * 0.4 || vx < -0.9) { if (update != null) update.Skip(); else host.DeleteRow(this); }
                 else SpringBack();
                 return;
             }
 
             if (IsHistory) return;
-            if (e.GetPosition(Fg).X >= CheckCol) BeginEdit();
+            if (e.GetPosition(Fg).X >= CheckCol) { if (update != null) update.Details(); else BeginEdit(); }
         }
 
         void OnLostCapture(object sender, MouseEventArgs e)

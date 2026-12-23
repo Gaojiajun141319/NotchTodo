@@ -71,7 +71,10 @@ namespace NotchTodo.UI
             Grid.SetRow(area, 1);
             listStack = new StackPanel { Margin = new Thickness(0, ListPadV, 0, ListPadV) };
             histStack = new StackPanel { Margin = new Thickness(0, ListPadV, 0, ListPadV) };
-            listScroll = MakeScroll(listStack);
+            activeContent = new StackPanel { Margin = listStack.Margin };
+            listStack.Margin = new Thickness(0);
+            activeContent.Children.Add(listStack);
+            listScroll = MakeScroll(activeContent);
             histScroll = MakeScroll(histStack);
             histScroll.Visibility = Visibility.Collapsed;
             histScroll.Opacity = 0;
@@ -276,8 +279,6 @@ namespace NotchTodo.UI
             double padAlong = (S.CollapsedRadius * 0.6 + 6) * 1.5;
             var pad = horizontal ? new Thickness(padAlong, 0, padAlong, 0) : new Thickness(0, padAlong, 0, padAlong);
 
-            if (S.NotchContent == "blank" && !S.MusicEnabled) return f;
-
             double dot = Math.Max(4, size * 0.45);
             fringeDot = new Ellipse
             {
@@ -293,8 +294,7 @@ namespace NotchTodo.UI
                 fringeDot.Width = fringeDot.Height = big;
                 fringeDot.Margin = new Thickness(0);
                 fringeDot.HorizontalAlignment = HorizontalAlignment.Center;
-                f.Children.Add(fringeDot);
-                return f;
+
             }
 
             fringeAlarm = new AlarmGlyph(size + 1)
@@ -396,7 +396,7 @@ namespace NotchTodo.UI
 
         void StartTicker()
         {
-            if ((S.NotchContent == "blank" && !S.MusicEnabled) || yielded) return;
+            if (yielded) return;
             if (tickerTimer == null)
             {
                 tickerTimer = new DispatcherTimer();
@@ -449,6 +449,8 @@ namespace NotchTodo.UI
             // Music first: while something plays the notch shows it (♪ · song or lyric · level bars).
             bool music = S.MusicFirst && MusicPlaying && tickerText != null;
             SetMusicFringe(music);
+            if (!music && (mode == "blank" || mode == "breath") && ShouldAnnounce(advance, mode))
+                mode = "update";
             if (music) { mode = "music"; SetBreathing(false); }
             else if (mode == "blank" || mode == "breath")
             {
@@ -456,6 +458,7 @@ namespace NotchTodo.UI
                 if (mode == "blank")
                 {
                     if (tickerLine != null) tickerLine.Visibility = Visibility.Hidden;
+                    if (updates?.Offer != null) Schedule(3.5, () => UpdateTickerText(true));
                     return;
                 }
                 if (tickerLine != null) tickerLine.Visibility = Visibility.Visible;
@@ -463,6 +466,8 @@ namespace NotchTodo.UI
 
             if (mode == "breath")
             {
+                fringeDot.Margin = new Thickness(0);
+                fringeAlarm.Visibility = Visibility.Collapsed;
                 fringeDot.Visibility = items.Count == 0 ? Visibility.Hidden : Visibility.Visible;
                 fringeDot.Fill = new SolidColorBrush(missed != null ? Color.FromRgb(0xFF, 0x45, 0x3A) : DotColor);
                 SetBreathing(items.Count > 0);
@@ -477,11 +482,20 @@ namespace NotchTodo.UI
                 else mode = "clock";
             }
 
+            if (mode != "update" && ShouldAnnounce(advance, mode)) mode = "update";
+            if (mode == "update") SetBreathing(false);
+            if (mode == "update" && S.NotchContent == "breath") fringeDot.Margin = horizontal ? new Thickness(0,0,7,0) : new Thickness(0,0,0,6);
+            if (mode == "update") fringeDot.Fill = AccentBrush;
+            else if (fringeDot.Fill == AccentBrush) fringeDot.Fill = new SolidColorBrush(DotColor);
             string text;
             bool showDot = false, showAlarm = false, dim = false, rotate = false;
             Brush alarmBrush = AlarmBrush;
             switch (mode)
             {
+                case "update":
+                    showDot = true;
+                    text = "发现新版本  v" + updates.Offer.version;
+                    break;
                 case "motto":
                     text = S.Motto ?? "";
                     break;
@@ -722,7 +736,7 @@ namespace NotchTodo.UI
 
         void UpdateEmpty()
         {
-            bool listEmpty = !Rows(listStack).Any(r => !r.Leaving);
+            bool listEmpty = updateRow == null && !Rows(listStack).Any(r => !r.Leaving);
             bool histEmptyNow = !Rows(histStack).Any(r => !r.Leaving && r.Visibility == Visibility.Visible);
             FadeTo(emptyHint, !historyMode && listEmpty);
             FadeTo(histEmpty, historyMode && histEmptyNow);
@@ -731,9 +745,9 @@ namespace NotchTodo.UI
         }
 
         /// <summary>Faint hairline between rows (none above the first visible one).</summary>
-        static void UpdateSeparators(StackPanel stack)
+        void UpdateSeparators(StackPanel stack)
         {
-            bool first = true;
+            bool first = stack != listStack || updateRow == null;
             foreach (var r in Rows(stack))
             {
                 if (r.Leaving || r.Visibility != Visibility.Visible) continue;
@@ -768,7 +782,7 @@ namespace NotchTodo.UI
             else
             {
                 var stack = historyMode ? histStack : listStack;
-                double sum = 0;
+                double sum = !historyMode && updateRow != null ? updateRow.NaturalHeight : 0;
                 foreach (var r in Rows(stack))
                     if (!r.Leaving && r.Visibility == Visibility.Visible) sum += r.NaturalHeight;
                 h = chrome + ListPadV * 2 + Math.Max(sum, 44);

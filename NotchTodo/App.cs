@@ -18,6 +18,7 @@ namespace NotchTodo
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--apply-update") return UpdateSwap.Apply(args[1]);
             // Hook command for Claude Code / Codex — must stay fast and never show UI.
             if (args.Length >= 2 && args[0] == "--hook") return Ai.AiHookClient.Run(args[1]);
 
@@ -56,7 +57,7 @@ namespace NotchTodo
                 app.DispatcherUnhandledException += (s, e) => { Paths.Log(e.Exception); e.Handled = true; };
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => Paths.Log(e.ExceptionObject as Exception);
                 var host = new AppHost();
-                app.Startup += (s, e) => host.Start();
+                app.Startup += (s, e) => { host.Start(); UpdateSwap.Signal(args); };
                 app.Run();
                 GC.KeepAlive(mutex);
             }
@@ -77,6 +78,7 @@ namespace NotchTodo
         readonly System.Collections.Generic.List<Ai.AiEvent> aiPending = new System.Collections.Generic.List<Ai.AiEvent>();
         AboutWindow about;
         SettingsWindow settingsWin;
+        Updates updates;
 
         public void Start()
         {
@@ -84,6 +86,7 @@ namespace NotchTodo
             store = new TodoStore();
             store.Load();
             store.Purge(settings.HistoryRetentionDays);
+            updates = new Updates(new ReleaseSource(), Exit, () => window.CanRestart);
             ApplyMotionSetting();
             AutoStart.Apply(settings.AutoStart);
 
@@ -170,6 +173,7 @@ namespace NotchTodo
         {
             window?.Close();
             window = new NotchWindow(settings, store);
+            window.AttachUpdates(updates);
             window.RemindersChanged += () => CheckReminders(false);
             window.AiCanApprove = ev => AiPrefs(ev.Source).approve;
             window.Show();
@@ -327,6 +331,7 @@ namespace NotchTodo
             };
             menu.Items.Add(autoStartItem);
             menu.Items.Add(new WF.ToolStripSeparator());
+            menu.Items.Add("检查更新…", null, async (s, e) => await updates.Check(true));
             menu.Items.Add("关于", null, (s, e) => ShowAbout());
             menu.Items.Add("退出", null, (s, e) => Exit());
             tray.ContextMenuStrip = menu;
@@ -360,7 +365,7 @@ namespace NotchTodo
         void OpenSettings()
         {
             if (settingsWin != null) { settingsWin.Activate(); return; }
-            settingsWin = new SettingsWindow(settings, ApplySettings);
+            settingsWin = new SettingsWindow(settings, ApplySettings, updates);
             settingsWin.Closed += (s, e) => { settingsWin = null; window?.Preview(null); };
             settingsWin.Show();
             settingsWin.Activate();
@@ -417,6 +422,7 @@ namespace NotchTodo
             Media.Music.Stop();
             doubao?.Stop();
             settingsWin?.Close();
+            updates?.Dispose();
             tray.Visible = false;
             tray.Dispose();
             window?.Close();

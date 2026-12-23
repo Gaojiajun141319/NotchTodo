@@ -10,7 +10,7 @@
     <RootNamespace>NotchTodo</RootNamespace>
     <AssemblyName>NotchTodo</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.5</Version>
+    <Version>1.1.6</Version>
     <Authors>JiajunBaobao</Authors>
     <Product>NotchTodo</Product>
     <Description>A notch-style todo sticky note that docks to the top edge of the screen.</Description>
@@ -26,6 +26,8 @@
 
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Net.Http" />
     <Reference Include="UIAutomationClient" />
     <Reference Include="UIAutomationTypes" />
   </ItemGroup>

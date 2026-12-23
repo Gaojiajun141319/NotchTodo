@@ -30,6 +30,7 @@ namespace NotchTodo.UI
     {
         readonly AppSettings S;
         readonly Action<string> apply;
+        readonly Updates updates;
         readonly DispatcherTimer debounce;
         readonly FontFamily font = AppSettings.MakeFont();
 
@@ -47,10 +48,11 @@ namespace NotchTodo.UI
         string ctx;
         string pendingPreview;
 
-        public SettingsWindow(AppSettings settings, Action<string> onApply)
+        public SettingsWindow(AppSettings settings, Action<string> onApply, Updates updateService = null)
         {
             S = settings;
             apply = onApply;
+            updates = updateService;
             Title = "NotchTodo 设置";
             Width = 780; Height = 620; MinWidth = 660; MinHeight = 460;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -339,6 +341,13 @@ namespace NotchTodo.UI
                 Note2(S.MotionLevel == "performance" ? "关闭所有装饰性动画：弹簧动效、彩虹光环、阴影、悬停鼓起、音乐波形和流光都不再运行，最省电、最流畅。"
                     : S.MotionLevel == "effects" ? "打开全部动画并以最强效果显示：更亮更宽的光环与阴影、60 帧音乐波形、更明显的悬停鼓起；即使系统关闭了动画也照样播放。"
                     : "默认：完整的 macOS 风格动效，跟随系统的动画开关。")));
+            if (updates != null)
+            {
+                sp.Children.Add(Caption("软件更新  ·  v" + Updates.Current));
+                sp.Children.Add(Card(ToggleRow("自动检查更新", () => updates.Automatic, v => updates.Automatic = v,
+                    "每天通过 GitHub 检查一次，勾选后才下载。"),
+                    PushButton("检查更新…", async () => await updates.Check(true))));
+            }
             sp.Children.Add(Caption("历史"));
             sp.Children.Add(Card(
                 SliderRow("已完成保留", 1, 365, 1, () => S.HistoryRetentionDays, v => S.HistoryRetentionDays = (int)v, "{0:0} 天")));

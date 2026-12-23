@@ -159,6 +159,15 @@ namespace NotchTodo
             codexAsk.PreviewOnly=true;
             Check("Codex：预览不执行提交",Ai.CodexChoices.Submit(codexAsk,"answers\n{\"尺寸？\":\"S\"}")==Ai.CodexChoices.Unmatched);
 
+            var utc = DateTime.UtcNow;
+            Check("更新：启动首次检查", Updates.Due(utc, 0));
+            Check("更新：24 小时内不重复联网", !Updates.Due(utc, utc.AddHours(-23).Ticks));
+            Check("更新：跨过一天重新检查", Updates.Due(utc, utc.AddDays(-1).Ticks));
+            Check("更新：系统时钟回拨后可恢复", Updates.Due(utc, utc.AddHours(1).Ticks));
+            bool rejected = false;
+            try { new UpdateInfo { edition = "other" }.Validate("offline"); }
+            catch (InvalidDataException) { rejected = true; }
+            Check("更新：拒绝其他渠道", rejected);
             sb.AppendLine($"{pass}/{total} passed");
             File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
             return pass == total ? 0 : 1;
