@@ -560,7 +560,8 @@ namespace NotchTodo.UI
 
         void Travel(DoubleAnimation spring, Action completed = null)
         {
-            if (Anim.Rich && Anim.Speed > 0 && IsLoaded && spring.Duration.TimeSpan > TimeSpan.Zero)
+            // Both animated presets share frame pacing. Balanced still honors Windows reduced motion.
+            if (!Anim.Lean && Anim.Speed > 0 && IsLoaded && spring.Duration.TimeSpan > TimeSpan.Zero)
             {
                 double current = Progress;
                 if (playback == null)
