@@ -273,7 +273,7 @@ namespace NotchTodo
             }
             if (!show || window == null) return;
             if (!window.ShowAi(ev)) { ev.Reply(""); return; }   // hidden (full-screen app): hand it back
-            if (settings.AiSound) System.Media.SystemSounds.Asterisk.Play();
+            Chimes.Play(settings, ai: true);
         }
 
         void ExpireAi()

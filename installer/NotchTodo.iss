@@ -7,7 +7,7 @@
 ; 相对路径都以本脚本所在的 installer\ 文件夹为基准。
 
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.1.3"
 #endif
 #ifndef ProjectDir
   #define ProjectDir "..\NotchTodo"
@@ -33,11 +33,11 @@
 AppId={{999526CA-5BCD-47DE-A02D-4E80831A76E8}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName={#AppName} · 离线开源版 {#AppVersion}
 AppPublisher={#AppPublisher}
 AppCopyright=© 2026 {#AppPublisher}
 VersionInfoVersion={#AppVersion}
-VersionInfoProductName={#AppName}
+VersionInfoProductName={#AppName} · 离线开源版
 VersionInfoDescription={#AppName} 安装程序
 ; 默认装给当前用户（%LOCALAPPDATA%\Programs\NotchTodo，不需要管理员权限），也可以在对话框里改为所有用户
 PrivilegesRequired=lowest
@@ -168,8 +168,9 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  CloseRunningApp(ExpandConstant('{app}'));
   Result := '';
+  if FileExists(ExpandConstant('{app}\data\cloud.local')) or FileExists(ExpandConstant('{app}\docs\线上内测版.md')) then
+    Result := '这是线上版的数据目录，请为离线版选择单独的目录。';
 end;
 
 { 程序第一次运行时默认会打开“开机自动启动”。没勾选这个任务、又是全新安装（还没有设置文件）时，

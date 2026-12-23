@@ -71,7 +71,7 @@ namespace NotchTodo.UI
 
         const double YieldDepth = 5, YieldWidthRatio = 1, YieldHoverMs = 400;
 
-        static void OnShapeParam(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((NotchWindow)d).UpdateShape();
+        static void OnShapeParam(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((NotchWindow)d).QueueShape();
 
         public double Progress { get => (double)GetValue(ProgressProperty); set => SetValue(ProgressProperty, value); }
         public double PanelH { get => (double)GetValue(PanelHProperty); set => SetValue(PanelHProperty, value); }
@@ -96,11 +96,11 @@ namespace NotchTodo.UI
 
         Grid hitRoot, clipHost, panel, fringe, bannerContent;
         TextBlock bannerText;
-        Path shape, glowCore, glowHalo;
+        NotchSurface shape;
+        Path glowCore, glowHalo;
         RotateTransform glowSpin;
         Brush rainbowGlow;
-        SolidColorBrush shapeBrush;
-        DropShadowEffect shadow;
+        NotchShadow shadow;
         Canvas overlay;
         readonly TranslateTransform panelShift = new TranslateTransform();
 
@@ -208,6 +208,8 @@ namespace NotchTodo.UI
             Closed += (s, e) =>
             {
                 SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+                StopShapeFrames();
+                trimTimer?.Stop();
                 watcher?.Dispose();
                 yieldCheck?.Stop();
                 if (reserved.HasValue) Native.AppBarRemove(hwnd);
@@ -241,20 +243,15 @@ namespace NotchTodo.UI
                     : S.Edge == "bottom" ? VerticalAlignment.Bottom : VerticalAlignment.Center,
             };
 
-            shapeBrush = new SolidColorBrush(collapsedColor);
             // The shape is painted with a gradient so the music card's backdrop is the shape itself:
             // a separate clipped layer would leave a dark anti-aliased rim of the note colour around it.
             shapeFill = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
             for (int i = 0; i < 3; i++) shapeFill.GradientStops.Add(new GradientStop(collapsedColor, i == 0 ? 0 : i == 1 ? 0.3 : 1));
-            shape = new Path { Fill = shapeFill };
+            shape = new NotchSurface(shapeFill);
             if (S.Shadow && !Anim.Lean)
             {
-                shadow = new DropShadowEffect
-                {
-                    BlurRadius = 26, ShadowDepth = 6, Opacity = 0, Color = Colors.Black,
-                    Direction = S.Edge == "bottom" ? 90 : 270, RenderingBias = RenderingBias.Performance,
-                };
-                shape.Effect = shadow;
+                shadow = new NotchShadow(edgeToHit) { Opacity = 0 };
+                hitRoot.Children.Add(shadow);
             }
 
             clipHost = new Grid();
@@ -353,25 +350,43 @@ namespace NotchTodo.UI
                 if (HoverBulge < 0.05) bulgeX = bulgeTarget;
                 BeginAnimation(HoverBulgeProperty, Anim.Spring(1, 0.32, 0.82));
             }
-            if (!bulgeTracking)
-            {
-                bulgeTracking = true;
-                CompositionTarget.Rendering += BulgeFrame;
-            }
+            bulgeTracking = true;
+            QueueShape();
         }
 
-        void BulgeFrame(object sender, EventArgs e)
+        // WPF ticks several dependency properties in one frame. Read their final
+        // values once, after animation clocks advance, and detach at rest.
+        bool shapeQueued, listening;
+        void QueueShape()
         {
-            double d = bulgeTarget - bulgeX;
-            if (Math.Abs(d) < 0.15 && HoverBulge < 0.01 || expanded && Progress > 0.95)
+            if (!IsLoaded || Anim.Speed == 0) { UpdateShape(); return; }
+            shapeQueued = true;
+            if (listening) return;
+            listening = true;
+            CompositionTarget.Rendering += ShapeFrame;
+        }
+
+        void StopShapeFrames()
+        {
+            if (listening) CompositionTarget.Rendering -= ShapeFrame;
+            listening = shapeQueued = bulgeTracking = false;
+        }
+
+        void ShapeFrame(object sender, EventArgs args)
+        {
+            if (bulgeTracking)
             {
-                bulgeTracking = false;
-                CompositionTarget.Rendering -= BulgeFrame;
-                if (Math.Abs(d) < 0.15) bulgeX = bulgeTarget;
-                return;
+                double d = bulgeTarget - bulgeX;
+                if (expanded && Progress > 0.95 || Math.Abs(d) < 0.15)
+                {
+                    bulgeX = bulgeTarget;
+                    bulgeTracking = false;
+                }
+                else bulgeX += d * 0.28;
+                shapeQueued = true;
             }
-            if (Math.Abs(d) < 0.15) return;
-            bulgeX += Anim.Speed > 0 ? d * 0.28 : d;
+            if (!shapeQueued) { StopShapeFrames(); return; }
+            shapeQueued = false;
             UpdateShape();
         }
 
@@ -465,7 +480,7 @@ namespace NotchTodo.UI
             }
 
             var outline = Outline(true);
-            shape.Data = outline;
+            shape.Paint(outline);
             clipHost.Clip = outline;
 
             // Siri-style flowing rainbow ring around the reminder drop-down (not along the screen edge).
@@ -481,16 +496,17 @@ namespace NotchTodo.UI
             glowCore.Opacity = glowOp;
             glowHalo.Opacity = glowOp * 0.9;
 
-            shapeBrush.Color = LerpColor(collapsedColor, expandedColor, Anim.SmoothStep(0, 0.75, p));
+            var fill = LerpColor(collapsedColor, expandedColor, Anim.SmoothStep(0, 0.75, p));
             double mb = Anim.Clamp01(MusicBack) * Anim.Clamp01(p * 3);
-            var top = Color.FromRgb(0x0A, 0x0A, 0x0C);
-            shapeFill.GradientStops[0].Color = LerpColor(shapeBrush.Color, top, mb);
-            shapeFill.GradientStops[1].Color = LerpColor(shapeBrush.Color, top, mb);
-            shapeFill.GradientStops[2].Color = LerpColor(shapeBrush.Color, musicTint, mb);
-            if (shadow != null) shadow.Opacity = (Anim.Rich ? 0.4 : 0.28) * pc;
+            var top = LerpColor(fill, Color.FromRgb(0x0A, 0x0A, 0x0C), mb);
+            var bottom = LerpColor(fill, musicTint, mb);
+            var stops = shapeFill.GradientStops;
+            if (stops[0].Color != top) stops[0].Color = stops[1].Color = top;
+            if (stops[2].Color != bottom) stops[2].Color = bottom;
+            shadow?.SetBounds(L, R, h, r, (Anim.Rich ? 0.4 : 0.28) * pc * (fill.A / 255.0));
 
             // Content is anchored to the far side of the shape, so it is "pulled out" with it.
-            panel.Height = eh;
+            if (panel.Height != eh) panel.Height = eh;
             double pull = h - depthE;
             switch (S.Edge)
             {
@@ -500,7 +516,7 @@ namespace NotchTodo.UI
                 default: panelShift.X = -pull; panelShift.Y = 0; break;
             }
             panel.Opacity = Anim.Clamp01((p - 0.28) / 0.5);
-            panel.IsHitTestVisible = p > 0.6;
+            if (musicPage == null) panel.IsHitTestVisible = p > 0.6;
             SyncPages(eh, p);
             fringe.Opacity = (1 - Anim.Clamp01(p * 4)) * (1 - Anim.Clamp01(b * 3)) * (1 - Anim.Clamp01(y * 2.5));
             double contentOp = Anim.Clamp01((b - 0.35) / 0.5) * (1 - Anim.Clamp01(p * 4));
@@ -583,6 +599,8 @@ namespace NotchTodo.UI
         /// <summary>Once the note has sat collapsed a while, hand idle memory back (see Native.TrimMemory).</summary>
         internal void ScheduleTrim(double seconds)
         {
+            // Avoid forcing hot rendering and font pages out of memory before the next hover.
+            if (!Anim.Lean) return;
             if (trimTimer == null)
             {
                 trimTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle);

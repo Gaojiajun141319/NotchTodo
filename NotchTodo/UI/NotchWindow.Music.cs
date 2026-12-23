@@ -306,8 +306,8 @@ namespace NotchTodo.UI
         {
             if (musicPage == null) return;
             double o = Anim.Clamp01((p - 0.28) / 0.5);
-            musicPage.Height = pager.Height = eh;
-            pager.Width = NoteW;
+            if (musicPage.Height != eh) musicPage.Height = pager.Height = eh;
+            if (pager.Width != NoteW) pager.Width = NoteW;
             musicPage.Opacity = o;
             pager.Opacity = o;
             bool live = p > 0.6;

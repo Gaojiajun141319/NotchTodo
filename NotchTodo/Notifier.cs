@@ -23,7 +23,6 @@ namespace NotchTodo
         static bool toastOk;
         static WF.NotifyIcon tray;
         static string balloonId;
-        static MediaPlayer player;
 
         public static void Init(Dispatcher ui, WF.NotifyIcon trayIcon)
         {
@@ -55,11 +54,14 @@ namespace NotchTodo
             if (toastOk)
             {
                 try { ShowToast(item, title, when, silentSystem, s.ReminderIntervalMin); }
-                catch (Exception ex) { Paths.Log(ex); toastOk = false; ShowBalloon(item, title, when); }
+                catch (Exception ex) { Paths.Log(ex); toastOk = false; }
             }
-            else ShowBalloon(item, title, when);
-
-            if (s.ReminderSound == "custom") PlaySound(s.ReminderSoundFile);
+            if (!toastOk)
+            {
+                if (silentSystem) ShowQuietCard(item, title, when);
+                else ShowBalloon(item, title, when);
+            }
+            if (silentSystem) Chimes.Play(s, ai: false);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -83,16 +85,35 @@ namespace NotchTodo
             tray.ShowBalloonTip(10000, title, item.Text + (when.Length > 0 ? "\n" + when : ""), WF.ToolTipIcon.Info);
         }
 
-        /// <summary>Plays wav / mp3 / wma. Used for custom reminder sounds and the settings "试听" button.</summary>
-        public static void PlaySound(string file)
+        // WinForms balloons have no silent flag. Keep a clickable visual fallback without
+        // a second system beep on Windows 7 and machines without native toast support.
+        static System.Windows.Window quietCard;
+        static void ShowQuietCard(TodoItem item, string title, string when)
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(file) || !File.Exists(file)) { System.Media.SystemSounds.Asterisk.Play(); return; }
-                player?.Close();
-                player = new MediaPlayer();
-                player.Open(new Uri(file, UriKind.Absolute));
-                player.Play();
+                quietCard?.Close();
+                var area = System.Windows.SystemParameters.WorkArea;
+                var body = new System.Windows.Controls.TextBlock {
+                    Text = title + "    " + when + "\n" + item.Text, Foreground = Brushes.White,
+                    TextWrapping = System.Windows.TextWrapping.Wrap, TextTrimming = System.Windows.TextTrimming.CharacterEllipsis,
+                    FontSize = 14, LineHeight = 22, MaxHeight = 88, Margin = new System.Windows.Thickness(16)
+                };
+                var card = new System.Windows.Window {
+                    WindowStyle = System.Windows.WindowStyle.None, ResizeMode = System.Windows.ResizeMode.NoResize,
+                    ShowActivated = false, Topmost = true, ShowInTaskbar = false, Width = 332,
+                    SizeToContent = System.Windows.SizeToContent.Height, Left = area.Right - 348,
+                    Background = new SolidColorBrush(Color.FromRgb(36, 36, 40)), Content = body,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+                timer.Tick += (o, e) => card.Close();
+                card.Loaded += (o, e) => card.Top = area.Bottom - card.ActualHeight - 16;
+                card.MouseLeftButtonUp += (o, e) => { card.Close(); Activated?.Invoke("open", item.Id); };
+                card.Closed += (o, e) => { timer.Stop(); if (quietCard == card) quietCard = null; };
+                quietCard = card;
+                card.Show();
+                timer.Start();
             }
             catch (Exception ex) { Paths.Log(ex); }
         }

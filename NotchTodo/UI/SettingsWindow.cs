@@ -359,12 +359,14 @@ namespace NotchTodo.UI
             sp.Children.Add(Card(
                 SliderRow("提醒次数", 1, 20, 1, () => S.ReminderCount, v => S.ReminderCount = (int)v, "{0:0} 次"),
                 SliderRow("间隔", 1, 60, 1, () => S.ReminderIntervalMin, v => S.ReminderIntervalMin = (int)v, "{0:0} 分钟")));
+            sp.Children.Add(Caption("提示音"));
+            var sounds = new List<FrameworkElement>();
+            AddChime(sounds, false);
+            if (Environment.OSVersion.Version >= new Version(6, 2)) AddChime(sounds, true);
+            sp.Children.Add(Card(sounds.ToArray()));
+            sp.Children.Add(Note2("两种声音分别设置。选静音后仍显示通知和卡片。"));
             sp.Children.Add(Caption("到点时"));
-            var rows = new List<FrameworkElement>
-            {
-                SegmentRow("提示音", new[] { ("system", "系统"), ("custom", "自定义"), ("none", "静音") }, () => S.ReminderSound, v => { S.ReminderSound = v; Refresh(); }),
-            };
-            if (S.ReminderSound == "custom") rows.Add(SoundFileRow());
+            var rows = new List<FrameworkElement>();
             ctx = "banner";
             var bannerRow = ToggleRow("刘海弹出提醒内容", () => S.ReminderNotchBanner, v => S.ReminderNotchBanner = v,
                 "除了系统通知，便签收起时刘海会向下弹出约 4 秒，显示 ⏰ 和这条待办；便签开着时则让这条待办闪一下。");
@@ -426,7 +428,8 @@ namespace NotchTodo.UI
 
             sp.Children.Add(Caption("通用"));
             sp.Children.Add(Card(
-                ToggleRow("弹出时播放提示音", () => S.AiSound, v => S.AiSound = v),
+                Row("AI 提示音", PushButton("前往提醒设置", () => ShowPage(5, true)),
+                    Chimes.Choices.First(x => x.value == Chimes.Mode(S, true)).text + " · 不影响卡片显示"),
                 SliderRow("等你回应", 1, 50, 1, () => S.AiWaitMinutes, v => S.AiWaitMinutes = (int)v, "{0:0} 分钟",
                     "权限请求或选择题这么久还没点，就交回原软件自己处理。便签没开着时也一样由原软件处理")));
             var demos = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, -8, 0, 0) };
@@ -492,28 +495,40 @@ namespace NotchTodo.UI
             Tag = "nosep",
         };
 
-        FrameworkElement SoundFileRow()
+        void AddChime(List<FrameworkElement> rows, bool ai)
         {
-            var name = new TextBlock
+            string mode = Chimes.Mode(S, ai);
+            rows.Add(PickerRow(ai ? "AI 提示" : "备忘提醒", Chimes.Choices, () => Chimes.Mode(S, ai),
+                value =>
+                {
+                    if (value == "custom" && !System.IO.File.Exists(Chimes.FileName(S, ai)) && !ChooseSound(ai)) return;
+                    Chimes.Select(S, ai, value);
+                    Refresh();
+                }, preview: () => Chimes.Play(S, ai)));
+            if (mode == "custom")
             {
-                Text = string.IsNullOrEmpty(S.ReminderSoundFile) ? "未选择" : System.IO.Path.GetFileName(S.ReminderSoundFile),
-                Foreground = Sub, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170, Margin = new Thickness(0, 0, 10, 0),
-                ToolTip = S.ReminderSoundFile,
+                string path = Chimes.FileName(S, ai);
+                var panel = new StackPanel { Orientation = Orientation.Horizontal };
+                panel.Children.Add(new TextBlock {
+                    Text = System.IO.File.Exists(path) ? System.IO.Path.GetFileName(path) : "文件不可用",
+                    Foreground = Sub, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 165, Margin = new Thickness(0, 0, 8, 0),
+                    ToolTip = path,
+                });
+                panel.Children.Add(PushButton("更换…", () => { if (ChooseSound(ai)) { Refresh(); Changed(null); } }));
+                rows.Add(Row(ai ? "AI 音频" : "备忘音频", panel));
+            }
+        }
+
+        bool ChooseSound(bool ai)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog {
+                Filter = "音频文件|*.wav;*.mp3;*.wma;*.m4a|所有文件|*.*", Title = ai ? "选择 AI 提示音" : "选择备忘提示音",
             };
-            var right = new StackPanel { Orientation = Orientation.Horizontal };
-            right.Children.Add(name);
-            right.Children.Add(PushButton("选择…", () =>
-            {
-                var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "音频文件|*.wav;*.mp3;*.wma;*.m4a|所有文件|*.*", Title = "选择提醒声音" };
-                if (dlg.ShowDialog(this) != true) return;
-                S.ReminderSoundFile = dlg.FileName;
-                name.Text = System.IO.Path.GetFileName(dlg.FileName);
-                name.ToolTip = dlg.FileName;
-                Changed(null);
-            }));
-            right.Children.Add(PushButton("试听", () => Notifier.PlaySound(S.ReminderSoundFile)));
-            return Row("声音文件", right);
+            if (dlg.ShowDialog(this) != true) return false;
+            if (ai) S.AiSoundFile = dlg.FileName;
+            else S.ReminderSoundFile = dlg.FileName;
+            return true;
         }
 
         FrameworkElement CacheDirRow()
@@ -824,7 +839,7 @@ namespace NotchTodo.UI
         }
 
         /// <summary>Themed drop-down (the stock ComboBox ignores colours on Windows 10/11).</summary>
-        FrameworkElement PickerRow(string label, (string value, string text)[] options, Func<string> get, Action<string> set, bool fontPreview = false)
+        FrameworkElement PickerRow(string label, (string value, string text)[] options, Func<string> get, Action<string> set, bool fontPreview = false, Action preview = null)
         {
             string mode = ctx;
             var text = new TextBlock { FontSize = 12.5, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -896,7 +911,15 @@ namespace NotchTodo.UI
             var host = new Grid();
             host.Children.Add(button);
             host.Children.Add(popup);
-            return Row(label, host);
+            if (preview == null) return Row(label, host);
+            button.Width = 164;
+            var right = new StackPanel { Orientation = Orientation.Horizontal };
+            right.Children.Add(host);
+            var play = PushButton("试听", preview);
+            play.Margin = new Thickness(8, 0, 0, 0);
+            if (get() == "none") { play.IsEnabled = false; play.Opacity = 0.35; }
+            right.Children.Add(play);
+            return Row(label, right);
         }
 
         FrameworkElement TextRow(string label, Func<string> get, Action<string> set)

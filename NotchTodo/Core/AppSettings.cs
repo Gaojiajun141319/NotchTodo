@@ -88,7 +88,7 @@ namespace NotchTodo.Core
         [DataMember] public bool ReminderPrompt;
         [DataMember] public int ReminderCount;
         [DataMember] public int ReminderIntervalMin;
-        /// <summary>"system" | "custom" | "none"</summary>
+        /// <summary>"system" | "custom" | "none" | embedded chime ID</summary>
         [DataMember] public string ReminderSound;
         [DataMember] public string ReminderSoundFile;
         /// <summary>Notch drops down briefly with the reminder text.</summary>
@@ -126,6 +126,8 @@ namespace NotchTodo.Core
         /// <summary>豆包 desktop (read from its window, no hooks): on, permission cards, approve on the notch, replies.</summary>
         [DataMember] public bool AiDoubao, AiDoubaoAsk, AiDoubaoApprove, AiDoubaoDone;
         [DataMember] public bool AiSound;
+        [DataMember] public string AiTone;
+        [DataMember] public string AiSoundFile;
         /// <summary>Minutes a permission request waits on the notch before it is handed back to the tool.</summary>
         [DataMember] public int AiWaitMinutes;
 
@@ -166,7 +168,7 @@ namespace NotchTodo.Core
             AiEnabled = false; AiClaude = true; AiCodex = true;
             AiClaudeAsk = AiCodexAsk = true; AiClaudeDone = AiCodexDone = true; AiClaudeApprove = AiCodexApprove = true;
             AiDoubao = AiDoubaoAsk = AiDoubaoApprove = AiDoubaoDone = true;
-            AiSound = false; AiWaitMinutes = 10;
+            AiSound = false; AiTone = "system"; AiSoundFile = ""; AiWaitMinutes = 10;
         }
 
         public bool IsHorizontalEdge => Edge == "top" || Edge == "bottom";
@@ -242,7 +244,9 @@ namespace NotchTodo.Core
             ForceCollapseSeconds = (int)Clamp(ForceCollapseSeconds, 0, 600);
             ReminderCount = (int)Clamp(ReminderCount, 1, 20);
             ReminderIntervalMin = (int)Clamp(ReminderIntervalMin, 1, 240);
-            if (ReminderSound != "custom" && ReminderSound != "none") ReminderSound = "system";
+            ReminderSound = Chimes.Valid(ReminderSound);
+            AiTone = Chimes.Valid(AiTone);
+            if (AiSoundFile == null) AiSoundFile = "";
             if (ReminderSoundFile == null) ReminderSoundFile = "";
             AiWaitMinutes = (int)Clamp(AiWaitMinutes, 1, 50);
             MusicCacheDir = (MusicCacheDir ?? "").Trim();
