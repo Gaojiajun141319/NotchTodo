@@ -887,12 +887,62 @@ namespace NotchTodo.UI
             {
                 overlay.Children.Remove(ghost);
                 row.RevealAfterFlight();
-                if (guess != null && expanded && !row.Leaving) After(0.25, () => AskReminder(row, guess));
+                if (guess != null && expanded && !row.Leaving) After(0.25, () => { followPlace=row;AskReminder(row, guess); });
+                else After(0.25,()=>OfferPlace(row));
             }));
         }
 
         // ================================================================ reminders
 
+        TodoRow followPlace;
+        void ContinuePlace(){
+            var r=followPlace;followPlace=null;
+            if(r!=null)After(0.20,()=>OfferPlace(r));
+        }
+        internal void ManagePlace(TodoRow row,string hint=""){
+            if(!row.Leaving&&!row.IsHistory)PlacesWindow.Open(S.UiTheme=="dark",row.Item,hint);
+        }
+        internal void OfferPlace(TodoRow row){
+            var book=PlaceBook.Current;
+            if(book==null)return;
+            string text=row.Item.Text,id=row.Item.Id;
+            bool Live()=>expanded&&!row.Leaving&&!row.IsHistory&&!sheet.IsOpen&&book==PlaceBook.Current&&book.data.prompt&&
+                row.Item.Done==null&&Store.Find(id)?.Text==text&&book.Link(id)==null&&EditingRow==null;
+            if(!Live())return;
+            var hits=PlaceScan.Find(text,book.List);
+            if(hits.Count==0)return;
+            void Edit(PlaceHit hit){
+                if(!row.Leaving&&row.Item.Done==null)PlacesWindow.Open(S.UiTheme=="dark",row.Item,hit.hint,hit.mapped);
+            }
+            void Apply(PlaceHit hit,bool automatic){
+                if(!Live())return;
+                try{
+                    var point=hit.found==null?hit.mapped?.Create():book.Place(hit.found.id);
+                    if(point==null){Edit(hit);return;}
+                    if(hit.found==null)book.Put(point);
+                    book.Bind(id,point,hit.leave,0);
+                    string ticket=book.Link(id)?.ticket;
+                    if(!automatic){if(!book.data.enabled)ManagePlace(row);return;}
+                    sheet.PlaceActions((book.data.enabled?"":"本机未开启 · ")+(hit.leave?"离开 · ":"到达 · ")+point.name,
+                        ()=>ManagePlace(row),()=>{try{book.UndoLink(id,ticket);}catch{ManagePlace(row);}});
+                    RefreshHeight();
+                }catch{Edit(hit);}
+            }
+            void Choose(PlaceHit h,bool allowAuto,string info=""){
+                if(!Live())return;
+                bool known=h.found!=null||h.mapped!=null;
+                if(known&&h.exact&&allowAuto&&!book.data.askAlways){
+                    Apply(h,true);return;
+                }
+                sheet.ShowPlace(h.hint+(h.mapped==null?"":"\n"+h.mapped.address)+info,known,h.leave,
+                    ()=>Edit(h),()=>{if(known)Apply(h,false);else Edit(h);});
+                RefreshHeight();
+            }
+            if(hits.Count==1){Choose(hits[0],true);return;}
+            sheet.PickPlace("选择本条备忘的提醒地点",hits.Select(x=>(x.leave?"离开 · ":"到达 · ")+x.hint).ToArray(),
+                i=>Choose(hits[i],false),()=>ManagePlace(row));
+            RefreshHeight();
+        }
         void AskReminder(TodoRow row, ReminderGuess guess)
         {
             if (!expanded || row.Leaving || sheet.IsOpen) return;
@@ -904,6 +954,7 @@ namespace NotchTodo.UI
         internal void OpenReminderEditor(TodoRow row)
         {
             if (sheet.IsOpen || row.Leaving) return;
+            followPlace=null;
             pendingSheetRow = row;
             var it = row.Item;
             var at = it.RemindAt ?? DateTime.Now.AddHours(1);
@@ -914,6 +965,7 @@ namespace NotchTodo.UI
 
         void OnSheetDeclined()
         {
+            ContinuePlace();
             pendingSheetRow = null;
             After(0.18, RefreshHeight);
             DeferMaybeCollapse();
@@ -921,6 +973,7 @@ namespace NotchTodo.UI
 
         void OnSheetConfirmed(DateTime at, int count, int interval)
         {
+            ContinuePlace();
             var row = pendingSheetRow;
             pendingSheetRow = null;
             if (row != null && !row.Leaving)
@@ -1085,7 +1138,7 @@ namespace NotchTodo.UI
             historyMode = on;
             input.AcceptsReturn = !on;
             EditingRow?.EndEdit(true);
-            if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null; }
+            if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null;followPlace=null; }
 
             if (on) { draft = input.Text; input.Text = ""; RebuildHistory(); }
             else { input.Text = draft ?? ""; draft = null; input.CaretIndex = input.Text.Length; }

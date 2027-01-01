@@ -63,6 +63,52 @@ namespace NotchTodo.UI
 
         // ------------------------------------------------------------ pages
 
+        readonly System.Windows.Threading.DispatcherTimer placeTimer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+        void EndPlace(){
+            Close();Declined?.Invoke();
+        }
+        public void PlaceActions(string caption,Action edit,Action undo){
+            body.Children.Clear();
+            var strip=new DockPanel();
+            var actions=Buttons(("编辑",false,()=>{EndPlace();edit();}),("撤销",false,()=>{EndPlace();undo();}));
+            foreach(Border b in actions.Children){ b.Padding=new Thickness(7,5,7,5);b.Margin=new Thickness(4,0,0,0); }
+            DockPanel.SetDock(actions,Dock.Right);strip.Children.Add(actions);
+            var name=Label(caption,12.5,ink);name.TextTrimming=TextTrimming.CharacterEllipsis;name.MaxHeight=38;strip.Children.Add(name);
+            body.Children.Add(strip);Open();
+            placeTimer.Tick-=ExpirePlace;placeTimer.Tick+=ExpirePlace;placeTimer.Start();
+        }
+        void ExpirePlace(object s,EventArgs e){placeTimer.Stop();if(IsOpen)EndPlace();}
+        public void PickPlace(string title,string[] names,Action<int> select,Action manual){
+            body.Children.Clear();body.Children.Add(Label(title,14,ink,FontWeights.SemiBold));
+            var choices=new StackPanel();
+            for(int i=0;i<names.Length;i++){
+                int index=i;
+                var text=Label(names[i],12.5,ink);text.MaxHeight=60;text.TextTrimming=TextTrimming.CharacterEllipsis;
+                var option=Field(text,new Thickness(0,6,0,0));
+                option.Cursor=Cursors.Hand;
+                option.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;EndPlace();select(index);};
+                choices.Children.Add(option);
+            }
+            body.Children.Add(new ScrollViewer{MaxHeight=145,Content=choices,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(0,0,0,9)});
+            body.Children.Add(Buttons(("不用",false,EndPlace),("手动选点",true,()=>{EndPlace();manual();})));
+            Open();
+        }
+        public void ShowPlace(string label,bool known,bool leave,Action manage,Action accept)
+        {
+            body.Children.Clear();
+            body.Children.Add(Label(known?"需要设置地点提醒吗？":"要添加这个地点吗？",14.5,ink,FontWeights.SemiBold));
+            var title=Label((leave?"离开  ":"到达  ")+label,12.5,sub,margin:new Thickness(0,5,0,8));
+            title.TextTrimming=TextTrimming.CharacterEllipsis;
+            body.Children.Add(title);
+            var link=Label("常用地点  ›",12.5,accent,margin:new Thickness(0,0,0,7));
+            link.Cursor=Cursors.Hand;
+            link.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;Close();Declined?.Invoke();manage();};
+            body.Children.Add(link);
+            body.Children.Add(Buttons(("不用",false,()=>{Close();Declined?.Invoke();}),
+                (known?"好的":"选地点",true,()=>{Close();Declined?.Invoke();accept();})));
+            Open();
+        }
+
         public void ShowAsk(DateTime guess)
         {
             when = guess;
@@ -183,7 +229,7 @@ namespace NotchTodo.UI
         public void Close()
         {
             if (!IsOpen) return;
-            IsOpen = false;
+            placeTimer.Stop();IsOpen = false;
             IsHitTestVisible = false;
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, Anim.Curve(0.95, 0.16, Anim.EaseIn));
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, Anim.Curve(0.95, 0.16, Anim.EaseIn));

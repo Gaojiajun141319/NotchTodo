@@ -70,6 +70,7 @@ namespace NotchTodo
         AppSettings settings;
         TodoStore store;
         NotchWindow window;
+        PlaceBook places;
         WF.NotifyIcon tray;
         WF.ToolStripMenuItem autoStartItem;
         DispatcherTimer purgeTimer, reminderTimer, aiTimer;
@@ -85,6 +86,9 @@ namespace NotchTodo
             settings = AppSettings.Load();
             store = new TodoStore();
             store.Load();
+            places=new PlaceBook(store);
+            places.Notify=(item,label)=>Notifier.Show(item,false,settings,label);
+            places.Changed=()=>window?.RefreshReminderVisuals();
             store.Purge(settings.HistoryRetentionDays);
             updates = new Updates(new ReleaseSource(), Exit, () => window.CanRestart);
             ApplyMotionSetting();
@@ -304,6 +308,7 @@ namespace NotchTodo
                 window?.CompleteFromOutside(item);
                 CheckReminders(false);
             }
+            else if (action == "placeLater") places.Snooze(id,settings.ReminderIntervalMin);
             else if (action == "snooze")
             {
                 int interval = item.RemindInterval > 0 ? item.RemindInterval : settings.ReminderIntervalMin;
@@ -320,6 +325,7 @@ namespace NotchTodo
             RefreshTrayIcon();
 
             var menu = new WF.ContextMenuStrip();
+            menu.Items.Add("常用地点与提醒…", null, (s,e)=>PlacesWindow.Open(settings.UiTheme=="dark"));
             menu.Items.Add("设置…", null, (s, e) => OpenSettings());
             menu.Items.Add("重新载入设置", null, (s, e) => Reload());
             autoStartItem = new WF.ToolStripMenuItem("开机自动启动") { Checked = settings.AutoStart, CheckOnClick = true };
@@ -423,6 +429,8 @@ namespace NotchTodo
             doubao?.Stop();
             settingsWin?.Close();
             updates?.Dispose();
+            PlacesWindow.Shutdown();
+            places?.Dispose();
             tray.Visible = false;
             tray.Dispose();
             window?.Close();

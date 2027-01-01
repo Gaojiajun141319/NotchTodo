@@ -159,6 +159,19 @@ namespace NotchTodo
             codexAsk.PreviewOnly=true;
             Check("Codex：预览不执行提交",Ai.CodexChoices.Submit(codexAsk,"answers\n{\"尺寸？\":\"S\"}")==Ai.CodexChoices.Unmatched);
 
+            foreach (var id in new[] { "OpenAI.Codex_2p2nqsd0c76g0!App", "OpenAI.ChatGPT_2p2nqsd0c76g0!App",
+                "Codex.exe", "Claude.exe", "WeChat.exe", "NotchTodo.exe", "Chrome", "msedge.exe",
+                "unknown!Spotify", "NotSpotify.exe", @"D:\QQMusic\editor.exe", "Unknown.Audio", "", null })
+                Check("音乐：忽略非播放器 " + id, !Media.Music.IsPlayer(id));
+            foreach (var id in new[] { "cloudmusic.exe", "QQMusic", "KuGou", "kwmusic", "Spotify.exe",
+                "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic",
+                @"C:\Players\VLC.EXE", "AppleInc.AppleMusic_nzyj5cx40ttqa!App", "PotPlayerMini64.exe",
+                "foobar2000.exe", "AIMP.exe", "MusicBee.exe" })
+                Check("音乐：保留播放器 " + id, Media.Music.IsPlayer(id));
+            Check("音乐：未验证来源不查询歌词", !new Media.MusicInfo().AllowLyrics);
+
+            Check("音乐：过滤视频与图片", !Media.Music.IsAudio("Video") && !Media.Music.IsAudio("Image"));
+            Check("音乐：保留歌曲和未标类型的播放器", Media.Music.IsAudio("Music") && Media.Music.IsAudio(null));
             var utc = DateTime.UtcNow;
             Check("更新：启动首次检查", Updates.Due(utc, 0));
             Check("更新：24 小时内不重复联网", !Updates.Due(utc, utc.AddHours(-23).Ticks));

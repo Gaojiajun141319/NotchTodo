@@ -18,7 +18,7 @@ namespace NotchTodo.Media
     {
         public string Title = "", Artist = "", Album = "", App = "";
         public bool Playing, CanPrev = true, CanNext = true, CanSeek;
-        public bool HasTimeline;
+        public bool HasTimeline, AllowLyrics;
         public TimeSpan Position, Duration;
         public DateTime PositionAt = DateTime.Now;
         public ImageSource Cover;
@@ -43,7 +43,7 @@ namespace NotchTodo.Media
 
     /// <summary>
     /// The music player the system is talking to. Windows 10 1809+: the system media session
-    /// (网易云音乐, QQ 音乐, Spotify, 媒体播放器, browsers … whatever shows in the volume flyout).
+    /// (网易云音乐, QQ 音乐, Spotify, 媒体播放器, other supported players).
     /// Otherwise — Windows 7, or a player that doesn't publish a session — the window title of a few
     /// known players, controlled with the media keys. Polled once a second on the UI thread.
     /// </summary>
@@ -120,64 +120,65 @@ namespace NotchTodo.Media
         public static async void Calibrate(TimeSpan to) { if (CanCalibrate(Current)) { TitleWatcher.Calibrate(to); await Refresh(); } }
         static bool fromTitle(MusicInfo m) => m.App.EndsWith("\u200B");
 
-        /// <summary>
-        /// 0..1 output level of the current player's own audio (so a video in a browser doesn't make the
-        /// bars dance). Cheap enough to call every frame. Falls back to the whole speaker output only for
-        /// a system-media player whose process we can't identify.
-        /// </summary>
-        public static double Peak()
-        {
-            var m = Current;
-            if (m == null) return 0;
-            if (m.Procs != null && m.Procs.Length > 0)
-            {
-                double v = AudioMeter.PeakFor(m.Procs, out bool found);
-                if (found || fromTitle(m)) return v;
-            }
-            return AudioMeter.Peak();
-        }
+        // Never use other applications on the same audio device as a music meter.
+        public static double Peak() => AudioMeter.PeakFor(Current?.Procs);
 
-        /// <summary>System-media AUMID → process names that play its sound (best guess; null = no idea).</summary>
+        // A chat notification or a short preview can also report PlaybackType.Music.
+        // Resolve the package/executable BEFORE fetching the title or thumbnail.
         internal static string[] ProcsFor(string id)
         {
-            if (string.IsNullOrEmpty(id)) return null;
-            string s = id.ToLowerInvariant();
-            foreach (var exe in TitleWatcher.Exes) if (s.Contains(exe.ToLowerInvariant())) return new[] { exe };
-            if (s.Contains("kuwo")) return new[] { "kwmusic" };
-            if (s.Contains("spotify")) return new[] { "Spotify" };
-            if (s.Contains("zunemusic") || s.Contains("mediaplayer")) return new[] { "Microsoft.Media.Player", "Music.UI" };
-            if (s.Contains("applemusic")) return new[] { "AppleMusic" };
-            if (s.Contains("foobar")) return new[] { "foobar2000" };
-            if (s.Contains("potplayer")) return new[] { "PotPlayer" };
-            if (s.Contains("musicbee")) return new[] { "MusicBee" };
-            if (s.Contains("aimp")) return new[] { "AIMP" };
-            if (s.Contains("vlc")) return new[] { "vlc" };
-            var path = id.Split('!')[0];
-            if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return new[] { Path.GetFileNameWithoutExtension(path) };
-            return null;
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            string name = id.Trim().ToLowerInvariant();
+            int bang = name.IndexOf('!');
+            if (bang >= 0)
+            {
+                name = name.Substring(0, bang);
+                int publisher = name.LastIndexOf('_');
+                if (publisher > 0 && name.Length - publisher == 14) name = name.Substring(0, publisher);
+            }
+            else if (name.EndsWith(".exe", StringComparison.Ordinal))
+            {
+                name = name.Substring(Math.Max(name.LastIndexOf('\\'), name.LastIndexOf('/')) + 1);
+                name = name.Substring(0, name.Length - 4);
+            }
+            // Match whole identifiers only. Never trust the app's display title, a
+            // substring of an install path, or an arbitrary !App suffix.
+            switch (name)
+            {
+                case "cloudmusic": case "netease.cloudmusic": case "com.netease.cloudmusic":
+                case "netease.neteasemusic":
+                    return new[] { "CloudMusic" };
+                case "qqmusic": case "tencent.qqmusic": case "com.tencent.qqmusic":
+                    return new[] { "QQMusic" };
+                case "kugou": case "kugoumusic": case "com.kugou.music":
+                    return new[] { "KuGou" };
+                case "kwmusic": case "kuwomusic": case "kuwo": case "com.kuwo.music":
+                    return new[] { "kwmusic" };
+                case "spotify": case "spotifyab.spotifymusic": case "com.spotify.music":
+                    return new[] { "Spotify" };
+                case "microsoft.zunemusic": case "microsoft.media.player": case "music.ui":
+                case "microsoft.mediaplayer": case "microsoft.windowsmediaplayer":
+                case "windowsmediaplayer": case "wmplayer":
+                    return new[] { "Microsoft.Media.Player", "Music.UI", "wmplayer" };
+                case "applemusic": case "appleinc.applemusic": case "com.apple.music":
+                    return new[] { "AppleMusic" };
+                case "itunes": case "appleinc.itunes": return new[] { "iTunes" };
+                case "foobar2000": case "resolute.foobar2000": return new[] { "foobar2000" };
+                case "potplayer": case "potplayermini": case "potplayermini64": return new[] { "PotPlayer" };
+                case "musicbee": case "50072stevenmayall.musicbee": return new[] { "MusicBee" };
+                case "aimp": case "aimp3": return new[] { "AIMP" };
+                case "vlc": case "videolan.vlc": case "org.videolan.vlc": return new[] { "vlc" };
+                default: return null;
+            }
         }
 
-        static readonly string[] BrowserWords = { "edge", "opera", "brave", "arc", "whale" };
-        static readonly string[] BrowserParts =
-        {
-            "browser", "chrome", "msedge", "firefox", "vivaldi", "360se", "360chrome", "qqbrowser", "sogouexplorer", "2345explorer",
-            "liebao", "maxthon", "iexplore", "thorium", "yandex", "chromium", "librewolf", "waterfox", "floorp", "zen.",
-        };
-
-        /// <summary>Browsers are for videos and short clips here — never treated as the music player.</summary>
-        internal static bool IsBrowser(string aumid)
-        {
-            if (string.IsNullOrEmpty(aumid)) return false;
-            string s = aumid.ToLowerInvariant();
-            foreach (var p in BrowserParts) if (s.Contains(p)) return true;
-            foreach (var w in System.Text.RegularExpressions.Regex.Split(s, "[^a-z0-9]+")) if (Array.IndexOf(BrowserWords, w) >= 0) return true;
-            // Firefox and its forks register under a 16-hex-digit hash of the install folder.
-            return System.Text.RegularExpressions.Regex.IsMatch(aumid, "^[0-9A-Fa-f]{16}$");
-        }
+        internal static bool IsPlayer(string id) => ProcsFor(id) != null;
+        internal static bool IsAudio(string type) => string.IsNullOrEmpty(type) || type == "Music";
 
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, int flags, IntPtr extra);
         static void MediaKey(byte vk)
         {
+            if (Current == null || (smtc != null && !smtc.SafeMediaKey())) return;
             keybd_event(vk, 0, 1, IntPtr.Zero);       // KEYEVENTF_EXTENDEDKEY
             keybd_event(vk, 0, 1 | 2, IntPtr.Zero);   // + KEYUP
         }
@@ -214,13 +215,34 @@ namespace NotchTodo.Media
         bool propsDirty = true;
         (string title, string artist, string album, ImageSource cover) props;
 
+        static bool Allowed(Windows.Media.Control.GlobalSystemMediaTransportControlsSession s)
+        {
+            try
+            {
+                return s != null && Music.IsPlayer(s.SourceAppUserModelId)
+                    && Music.IsAudio(s.GetPlaybackInfo()?.PlaybackType?.ToString());
+            }
+            catch { return false; } // an app can close while sessions are being enumerated
+        }
+
+        public bool SafeMediaKey()
+        {
+            try
+            {
+                var active = mgr?.GetCurrentSession();
+                return active == null || (Allowed(active) && session != null
+                    && active.SourceAppUserModelId == session.SourceAppUserModelId);
+            }
+            catch { return false; }
+        }
+
         Windows.Media.Control.GlobalSystemMediaTransportControlsSession Pick()
         {
-            var all = mgr.GetSessions().Where(x => !Music.IsBrowser(x.SourceAppUserModelId)).ToList();
+            var all = mgr.GetSessions().Where(Allowed).ToList();
             var playing = all.FirstOrDefault(x => x.GetPlaybackInfo()?.PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
             if (playing != null) return playing;
             var cur = mgr.GetCurrentSession();
-            if (cur != null && !Music.IsBrowser(cur.SourceAppUserModelId)) return cur;
+            if (Allowed(cur)) return cur;
             return all.FirstOrDefault();
         }
 
@@ -228,25 +250,33 @@ namespace NotchTodo.Media
         {
             if (mgr == null) mgr = await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             var s = Pick();
-            if (s == null) { session = null; return null; }
+            if (s == null)
+            {
+                if (session != null) session.MediaPropertiesChanged -= OnProps;
+                session = null; propsFor = null; props = default; propsDirty = true;
+                return null;
+            }
             if (!ReferenceEquals(s, session) || session?.SourceAppUserModelId != s.SourceAppUserModelId)
             {
                 if (session != null) session.MediaPropertiesChanged -= OnProps;
-                session = s;
+                session = s; props = default; propsFor = null;
                 session.MediaPropertiesChanged += OnProps;
                 propsDirty = true;
             }
 
             var pb = s.GetPlaybackInfo();
+            if (!Music.IsAudio(pb?.PlaybackType?.ToString())) return null;
             var tl = s.GetTimelineProperties();
             if (propsDirty || propsFor == null)
             {
                 propsDirty = false;
+                var oldKey = propsFor;
+                propsFor = null; // failed reads must never reuse the preceding title
                 var mp = await s.TryGetMediaPropertiesAsync();
-                if (mp != null)
+                if (mp == null || !Music.IsAudio(mp.PlaybackType?.ToString())) return null;
                 {
                     string key = s.SourceAppUserModelId + "|" + mp.Title + "|" + mp.Artist;
-                    ImageSource cover = key == propsFor ? props.cover : null;
+                    ImageSource cover = key == oldKey ? props.cover : null;
                     if (cover == null && mp.Thumbnail != null) cover = await LoadCover(mp.Thumbnail);
                     props = (mp.Title ?? "", mp.Artist ?? "", mp.AlbumTitle ?? "", cover);
                     propsFor = key;
@@ -258,7 +288,7 @@ namespace NotchTodo.Media
             {
                 Title = props.title.Trim(), Artist = props.artist.Trim(), Album = props.album.Trim(), Cover = props.cover,
                 App = Music.AppName(s.SourceAppUserModelId),
-                Procs = Music.ProcsFor(s.SourceAppUserModelId),
+                Procs = Music.ProcsFor(s.SourceAppUserModelId), AllowLyrics = true,
                 Playing = pb?.PlaybackStatus == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
                 CanPrev = pb?.Controls?.IsPreviousEnabled ?? true,
                 CanNext = pb?.Controls?.IsNextEnabled ?? true,
@@ -309,12 +339,12 @@ namespace NotchTodo.Media
             catch { return null; }
         }
 
-        public async Task<bool> Toggle() { try { return session != null && await session.TryTogglePlayPauseAsync(); } catch { return false; } }
-        public async Task<bool> Next() { try { return session != null && await session.TrySkipNextAsync(); } catch { return false; } }
-        public async Task<bool> Previous() { try { return session != null && await session.TrySkipPreviousAsync(); } catch { return false; } }
+        public async Task<bool> Toggle() { try { return Allowed(session) && propsFor != null && await session.TryTogglePlayPauseAsync(); } catch { return false; } }
+        public async Task<bool> Next() { try { return Allowed(session) && propsFor != null && await session.TrySkipNextAsync(); } catch { return false; } }
+        public async Task<bool> Previous() { try { return Allowed(session) && propsFor != null && await session.TrySkipPreviousAsync(); } catch { return false; } }
         public async Task<bool> Seek(TimeSpan to)
         {
-            try { return session != null && await session.TryChangePlaybackPositionAsync(to.Ticks + (session.GetTimelineProperties()?.StartTime.Ticks ?? 0)); }
+            try { return Allowed(session) && propsFor != null && await session.TryChangePlaybackPositionAsync(to.Ticks + (session.GetTimelineProperties()?.StartTime.Ticks ?? 0)); }
             catch { return false; }
         }
     }
@@ -377,7 +407,7 @@ namespace NotchTodo.Media
                     Title = dash > 0 ? title.Substring(0, dash).Trim() : title.Trim(),
                     Artist = dash > 0 ? title.Substring(dash + 3).Trim() : "",
                     App = name + "\u200B",               // marks "controlled by media keys"
-                    Procs = names,
+                    Procs = names, AllowLyrics = true,
                     Playing = (now - heard).TotalSeconds < AudibleWindow,
                     CanSeek = false,
                 };

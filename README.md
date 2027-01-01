@@ -8,8 +8,8 @@
 
 鼠标一碰，便签落下；用完了，它又安静地退回去。
 
-[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.1.7.exe) ·
-[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.1.7-portable.zip) ·
+[**⬇ 下载安装包**](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-Setup-1.1.13.exe) ·
+[便携版 zip](https://github.com/Gaojiajun141319/NotchTodo/releases/latest/download/NotchTodo-1.1.13-portable.zip) ·
 [所有版本](https://github.com/Gaojiajun141319/NotchTodo/releases)
 
 Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 本地存储 · MIT 开源
@@ -26,6 +26,7 @@ Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 本地存储 · MIT 开源
 |---|---|
 | **极简备忘** | 鼠标碰到刘海就展开，回车记下，勾选即完成，没有多余的按钮。 |
 | **一句话设提醒** | 离线识别中文时间：“明天下午3点”“半小时后”“下班”，自动问你要不要设闹钟，可重复提醒。 |
+| **地点提醒** | 在托盘添加常用地点和别名。输入「到三店取资料」即可关联地点，支持到达或离开时提醒。 |
 | **彩虹跑马灯** | 到点时一圈流光绕着刘海转，不抢焦点也不会错过。 |
 | **音乐与滚动歌词** | 歌名、歌词、进度、切歌都在刘海里，封面取色给刘海换上同色调。 |
 | **AI 提醒 · 一键代点** | Claude Code / Codex / 豆包要权限时弹卡片，直接点允许或拒绝；Claude 的选择题直接点选项回答；回答完了也会告诉你。 |
@@ -56,7 +57,7 @@ Windows 7 SP1 / 10 / 11 · .NET Framework 4.8 · 本地存储 · MIT 开源
 
 <img src="docs/images/music.png" alt="音乐与歌词">
 
-支持 QQ音乐、网易云音乐、酷狗、酷我、Spotify 和系统媒体播放器。收起时可显示歌名或滚动歌词，展开是双栏播放页。
+支持 QQ音乐、网易云音乐、酷狗、酷我、Spotify 和系统媒体播放器。只识别已支持的播放器，聊天和办公应用的音频标题不会用于查询歌词。收起时可显示歌名或滚动歌词，展开是双栏播放页。
 
 <sub>图中示例歌曲：Flower In A Hurricane（Grand Theft Auto VI），封面与歌词为演示用原创内容。</sub>
 

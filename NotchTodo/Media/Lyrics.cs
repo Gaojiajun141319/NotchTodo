@@ -59,7 +59,7 @@ namespace NotchTodo.Media
             // Dev aid for screenshots: the sample song (--preview-music) can use a local .lrc instead of a lookup.
             if (Music.Fake != null && Environment.GetEnvironmentVariable("NOTCH_FAKE_LRC") is string lrcFile && File.Exists(lrcFile))
                 return ParseLrc(File.ReadAllText(lrcFile, Encoding.UTF8));
-            if (m == null || m.Title.Length == 0) return null;
+            if (m == null || !m.AllowLyrics || m.Title.Length == 0) return null;
             if (memory.TryGetValue(m.Key, out var hit)) return hit;
             List<Line> result = null;
             try

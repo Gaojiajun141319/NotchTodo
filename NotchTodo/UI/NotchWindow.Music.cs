@@ -191,7 +191,11 @@ namespace NotchTodo.UI
         async void OnMusicChanged(bool songChanged)
         {
             var m = Music.Current;
-            if (m == null && page == 1) SetPage(0, expanded);
+            if (m == null)
+            {
+                lyricsFor = null; lyrics = null; lyricsLoaded = false; lyricIndex = -1;
+                if (page == 1) SetPage(0, expanded);
+            }
             RefreshMusicPage();
             RefreshPager();
             if (!expanded && !aiShown && Banner < 0.01 && !yielded && musicNote != null) UpdateTickerText(songChanged);
@@ -205,7 +209,7 @@ namespace NotchTodo.UI
                 lyricIndex = -1;
                 RefreshMusicPage();
                 var found = await Lyrics.Find(m);
-                if (Music.Current?.Key == lyricsFor) { lyrics = found; lyricsLoaded = true; RefreshMusicPage(); }
+                if (Music.Current?.Key == m.Key && lyricsFor == m.Key) { lyrics = found; lyricsLoaded = true; RefreshMusicPage(); }
             }
         }
 

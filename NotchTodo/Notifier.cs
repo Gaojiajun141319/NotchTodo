@@ -45,10 +45,10 @@ namespace NotchTodo
             };
         }
 
-        public static void Show(TodoItem item, bool missed, AppSettings s)
+        public static void Show(TodoItem item, bool missed, AppSettings s, string place=null)
         {
-            string title = missed ? "⏰ 已错过的提醒" : "⏰ 待办提醒";
-            string when = item.RemindAt.HasValue ? FormatWhen(item.RemindAt.Value) : "";
+            string title = place ?? (missed ? "⏰ 已错过的提醒" : "⏰ 待办提醒");
+            string when = place!=null ? "地点提醒" : item.RemindAt.HasValue ? FormatWhen(item.RemindAt.Value) : "";
             bool silentSystem = s.ReminderSound != "system";
 
             if (toastOk)
@@ -73,7 +73,7 @@ namespace NotchTodo
                 .AddText(item.Text)
                 .AddAttributionText(when)
                 .AddButton(new ToastButton().SetContent("完成").AddArgument("btn", "done").AddArgument("bid", item.Id))
-                .AddButton(new ToastButton().SetContent($"{snoozeMin} 分钟后再提醒").AddArgument("btn", "snooze").AddArgument("bid", item.Id));
+                .AddButton(new ToastButton().SetContent($"{snoozeMin} 分钟后再提醒").AddArgument("btn", when=="地点提醒"?"placeLater":"snooze").AddArgument("bid", item.Id));
             if (silent) b.AddAudio(new ToastAudio { Silent = true });
             b.Show();
         }

@@ -16,7 +16,7 @@ namespace NotchTodo.UI
     /// One todo line:
     ///   [□]  (⏰) right-aligned text …
     ///              timestamp · reminder
-    /// The checkbox is centred on the text lines only (not the timestamp).
+    /// The check, row action and reminder glyphs share the first body line.
     /// Handles swipe-left-to-delete, click-to-edit and hover-to-reveal-full-text.
     /// </summary>
     sealed class TodoRow : Border
@@ -42,6 +42,9 @@ namespace NotchTodo.UI
         public readonly TextBlock Text;
         public readonly TextBlock Time;
         readonly AlarmGlyph alarm;
+        readonly Grid headline = new Grid { HorizontalAlignment = HorizontalAlignment.Right };
+        readonly StackPanel marks = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+        readonly System.Windows.Shapes.Path pin;
         readonly double lineH, collapsedTextMax;
 
         TextBox editor;
@@ -94,7 +97,8 @@ namespace NotchTodo.UI
             Check = new CheckMark(host.AccentBrush, host.AccentBrush, S.CheckboxRadius)
             {
                 HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, (lineH - 16) / 2, 0, 0),
             };
             Check.Clicked += async () => { if (update != null) await update.Install(); else host.OnCheckClicked(this); };
 
@@ -104,7 +108,8 @@ namespace NotchTodo.UI
                 TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
                 TextAlignment = TextAlignment.Right,
                 LineHeight = lineH, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-                MaxHeight = collapsedTextMax,
+                // Rounding 2 × 26.2 down to 52 makes WPF trim a full line early.
+                UseLayoutRounding = false, MaxHeight = collapsedTextMax,
             };
             Grid.SetColumn(Text, 1);
             Time = new TextBlock
@@ -113,6 +118,11 @@ namespace NotchTodo.UI
                 Foreground = host.SubBrush, TextAlignment = TextAlignment.Right,
                 Margin = new Thickness(0, 2, 0, 0),
             };
+            if(update==null&&!IsHistory){
+                Time.Cursor=Cursors.Hand;Time.ToolTip="点击设置地点提醒";
+                Time.MouseLeftButtonDown+=(_,e)=>e.Handled=true;
+                Time.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;host.ManagePlace(this);};
+            }
             Grid.SetColumn(Time, 1);
             Grid.SetRow(Time, 1);
 
@@ -121,11 +131,28 @@ namespace NotchTodo.UI
             alarm.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (!IsHistory) host.OpenReminderEditor(this); };
 
             Fg.Children.Add(Check);
-            Fg.Children.Add(Text);
+            pin = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M10,18 C9,17 3,11 3,7 A7,7 0 1 1 17,7 C17,11 11,17 10,18 Z M12.5,7 A2.5,2.5 0 1 1 7.5,7 A2.5,2.5 0 1 1 12.5,7"),
+                Width = S.FontSize * .82, Height = S.FontSize * .96, Stretch = Stretch.Uniform,
+                StrokeThickness = Math.Max(1.2, S.FontSize * .09), Cursor = Cursors.Hand,
+                Margin = new Thickness(0,0,4,0), VerticalAlignment = VerticalAlignment.Center
+            };
+            pin.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            pin.MouseLeftButtonUp += (_, e) => { e.Handled = true; host.ManagePlace(this); };
+            marks.Height = lineH;
+            marks.Children.Add(alarm);
+            marks.Children.Add(pin);
+            headline.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headline.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headline.Children.Add(marks);
+            headline.Children.Add(Text);
+            Grid.SetColumn(headline, 1);
+            Fg.Children.Add(headline);
             Fg.Children.Add(Time);
             rowAction = BuildRowAction();
             Fg.Children.Add(rowAction);
-            if (update == null) Text.Margin = new Thickness(ActionInset, 0, 0, 0);
+            if (update == null) headline.Margin = new Thickness(ActionInset, 0, 0, 0);
             else if (host.ListWidth >= 245)
                 Time.Margin = new Thickness(rowAction.Width, 2, 0, 0);
             Time.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -214,6 +241,11 @@ namespace NotchTodo.UI
                 if (skip) update.Skip();
                 else host.DeleteRow(this);
             };
+            if (!skip)
+            {
+                button.VerticalAlignment = VerticalAlignment.Top;
+                button.Margin = new Thickness(button.Margin.Left, (lineH - button.Height) / 2, 0, -2);
+            }
             Grid.SetRow(button, skip ? 1 : 0);
             Grid.SetColumnSpan(button, 2);
             return button;
@@ -236,15 +268,12 @@ namespace NotchTodo.UI
         /// <summary>Re-renders text (with the ⏰ glyph when there is a reminder) and the timestamp line.</summary>
         public void RefreshContent()
         {
-            // The ⏰ glyph is reused: take it out of its old container first, or WPF refuses to re-host it
-            // ("already the logical child of another element") and the row is left with no text at all.
-            if (alarm.Parent is InlineUIContainer old) old.Child = null;
+            alarm.Visibility = Item.HasReminder && !IsHistory ? Visibility.Visible : Visibility.Collapsed;
             // WPF trimming can leave the last visible line blank before an explicit newline.
             Text.TextTrimming = NoteInput.HasBreak(Item.Text) ? TextTrimming.None : TextTrimming.CharacterEllipsis;
             Text.Inlines.Clear();
             if (Item.HasReminder && !IsHistory)
             {
-                Text.Inlines.Add(new InlineUIContainer(alarm) { BaselineAlignment = BaselineAlignment.Center });
                 alarm.SetColor(Item.RemindMissed ? host.MissedBrush
                     : Item.NextFire.HasValue ? host.AlarmBrush : host.SubBrush);
             }
@@ -253,7 +282,18 @@ namespace NotchTodo.UI
             var stamp = (IsHistory ? Item.Done ?? Item.Created : Item.Created).ToString("MM/dd HH:mm");
             if (Item.HasReminder && !IsHistory)
                 stamp += (Item.RemindMissed ? "  ·  已错过 " : "  ·  提醒 ") + Item.RemindAt.Value.ToString("MM/dd HH:mm");
-            Time.Text = stamp;
+            var book=PlaceBook.Current;
+            var link=book?.Link(Item.Id);
+            var place=book?.Place(link?.pid);
+            pin.Visibility=place!=null&&!IsHistory?Visibility.Visible:Visibility.Collapsed;
+            Time.Text=stamp;
+            if(place!=null&&!IsHistory){
+                var caption=(link.fired?"已提醒  ":link.leave?"离开  ":"到达  ")+place.name;
+                Time.ToolTip=caption+" · 点击修改地点";
+                pin.ToolTip=Time.ToolTip;
+                pin.Stroke=link.fired?host.SubBrush:host.AlarmBrush;
+                Time.Text=caption+"  ·  "+stamp;
+            }else if(!IsHistory&&update==null)Time.ToolTip="点击设置地点提醒";
         }
 
         public void WiggleAlarm() { if (Item.HasReminder) alarm.Wiggle(); }
@@ -313,14 +353,14 @@ namespace NotchTodo.UI
 
         public void HideForFlight()
         {
-            Text.Opacity = 0;
+            headline.Opacity = 0;
             Time.Opacity = 0;
             Check.Opacity = 0;
         }
 
         public void RevealAfterFlight()
         {
-            Anim.Set(Text, OpacityProperty, 1);
+            Anim.Set(headline, OpacityProperty, 1);
             Check.Pop();
             Time.BeginAnimation(OpacityProperty, Anim.Curve(1, 0.3, Anim.EaseOut, from: 0));
         }
@@ -350,13 +390,13 @@ namespace NotchTodo.UI
         {
             var probe = new TextBlock
             {
-                Text = (Item.HasReminder ? "⏰ " : "") + Item.Text, FontFamily = Text.FontFamily, FontSize = Text.FontSize,
+                Text = Item.Text, FontFamily = Text.FontFamily, FontSize = Text.FontSize,
                 TextWrapping = TextWrapping.Wrap,
                 LineHeight = lineH, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             };
-            double w = Text.ActualWidth > 0 ? Text.ActualWidth : host.ListWidth - CheckCol - Text.Margin.Left;
+            double w = Text.ActualWidth > 0 ? Text.ActualWidth : Math.Max(1,host.ListWidth - CheckCol - headline.Margin.Left - marks.ActualWidth);
             probe.Measure(new Size(w, double.PositiveInfinity));
-            return probe.DesiredSize.Height;
+            return Math.Ceiling(probe.DesiredSize.Height);
         }
 
         // ---------------------------------------------------------------- swipe to delete / click to edit
@@ -377,7 +417,7 @@ namespace NotchTodo.UI
         {
             if (editor != null || Leaving || Completing) return;
             var src = e.OriginalSource as DependencyObject;
-            if (IsWithin(src, Check) || IsWithin(src, alarm) || IsWithin(src, rowAction)) return;
+            if (IsWithin(src, Check) || IsWithin(src, Time) || IsWithin(src, marks) || IsWithin(src, rowAction)) return;
             pressed = true;
             swiping = false;
             downPt = e.GetPosition(this);
@@ -483,7 +523,7 @@ namespace NotchTodo.UI
                 MaxHeight = lineH * 8, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             };
             NoteInput.Configure(editor);
-            editor.Margin = Text.Margin;
+            editor.Margin = headline.Margin;
             Grid.SetColumn(editor, 1);
             editor.PreviewKeyDown += (s, e) =>
             {
@@ -496,7 +536,7 @@ namespace NotchTodo.UI
             };
             editor.LostKeyboardFocus += (s, e) => EndEdit(true);
 
-            Text.Visibility = Visibility.Hidden;
+            headline.Visibility = Visibility.Hidden;
             Fg.Children.Add(editor);
             host.OnEditStarted(this);
 
@@ -520,12 +560,13 @@ namespace NotchTodo.UI
                 if (t.Length > 0 && t != Item.Text)
                 {
                     Item.Text = t;
+                    Dispatcher.BeginInvoke(new Action(()=>host.OfferPlace(this)));
                     RefreshContent();
                     host.Store.Save();
                 }
             }
             Fg.Children.Remove(ed);
-            Text.Visibility = Visibility.Visible;
+            headline.Visibility = Visibility.Visible;
             host.OnEditEnded(this);
             ShowRowAction(IsMouseOver);
         }

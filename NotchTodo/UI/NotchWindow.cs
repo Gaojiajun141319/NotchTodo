@@ -609,7 +609,7 @@ namespace NotchTodo.UI
             collapseTimer.Stop();
             forceTimer.Stop();
             EditingRow?.EndEdit(true);
-            if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null; }
+            if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null;followPlace=null; }
             FinalizeUndo();
             if (IsKeyboardFocusWithin) Keyboard.ClearFocus();
             Travel(Anim.Spring(0, 0.38, 1.0), () =>
@@ -675,7 +675,7 @@ namespace NotchTodo.UI
             if (EditingRow != null) return;
             if (e.Key == Key.Escape)
             {
-                if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null; DeferMaybeCollapse(); }
+                if (sheet.IsOpen) { sheet.Close(); pendingSheetRow = null;followPlace=null; DeferMaybeCollapse(); }
                 else if (historyMode && input.Text.Length > 0) input.Text = "";
                 else Collapse();
                 e.Handled = true;
